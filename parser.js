@@ -19,11 +19,13 @@
   }
 
   var DATETIME_LINE = /^\d{4}年\d{1,2}月\d{1,2}日\s+\d{1,2}:\d{2}(?::\d{2})?$/;
-  var DATE_RE_SRC = '(?:\\d{4}年\\d{1,2}月\\d{1,2}[日号]?|\\d{1,2}号\\s*\\d{1,2}月\\s*\\d{4}年|\\d{4}[-.]\\d{1,2}[-.]\\d{1,2}|\\d{4}\\.\\d{4}|\\d{4}[-.]\\d{1,2}\\s+\\d{1,2}|\\d{4}\\s+\\d{1,2}\\s+\\d{1,2})';
+  var DATE_RE_SRC = '(?:\\d{4}年\\d{1,2}月\\d{1,2}[日号]?|\\d{1,2}号\\s*\\d{1,2}月\\s*\\d{4}年|\\d{4}[-.]\\d{1,2}[-.]\\d{1,2}|\\d{4}\\s*\\/\\s*\\d{1,2}\\s*\\/\\s*\\d{1,2}|\\d{4}\\.\\d{4}|\\d{4}[-.]\\d{1,2}\\s+\\d{1,2}|\\d{4}\\s+\\d{1,2}\\s+\\d{1,2})';
   function hasDate(s) { return new RegExp(DATE_RE_SRC).test(s); }
 
   // 项目词表：[写法, 归一名称, 默认单位]，长词在前避免被短词截断
   var LEXICON = [
+    ['至尊补财库','至尊补财库','份'], ['清水寺健康符','清水寺健康符','份'],
+    ['清水寺捐香油','清水寺捐香油','瓶'], ['全家福挂灯笼','全家福挂灯笼','份'],
     ['加强学业符','加强学业符','份'], ['小孩学业符','小孩学业符','份'],
     ['学业符加强','加强学业符','份'], ['学业符','学业符','份'], ['学业府','学业府','份'],
     ['健康桶','健康桶','桶'], ['健康符','健康符','份'], ['消灾府','消灾符','份'], ['消灾符','消灾符','份'],
@@ -63,6 +65,10 @@
     // N桶一对一：十八桶=18单
     re = new RegExp('(' + NUM + ')\\s*桶\\s*一对一', 'g');
     while ((m = re.exec(text))) add('一对一', cnNumber(m[1]), '单', m.index, m[0].length, { couple: true });
+    // 至尊补财库（可带桶数）：项目名保留“至尊”，不并入普通补财库
+    re = new RegExp('至尊补财库\\s*(?:(' + NUM + ')\\s*(桶金|桶|份))?', 'g');
+    while ((m = re.exec(text))) add('至尊补财库', m[1] ? cnNumber(m[1]) : 1,
+      m[2] && m[2].indexOf('桶') === 0 ? '桶' : '份', m.index, m[0].length);
     // 补财库N桶金/N桶
     re = new RegExp('补财库\\s*(' + NUM + ')\\s*桶金?', 'g');
     while ((m = re.exec(text))) add('补财库', cnNumber(m[1]), '桶', m.index, m[0].length);
@@ -103,10 +109,11 @@
       add(info1[1], cnNumber(m[1]), '份', m.index, m[0].length);
     }
     // 项目+N份/桶：加强学业符5份、学业符加强5份、小孩学业符*2份
-    re = new RegExp('(' + LEX_ALT + ')\\s*[*x×]?\\s*(' + NUM + ')\\s*(份|桶金|桶|个|单|张|根|套)', 'g');
+    re = new RegExp('(' + LEX_ALT + ')\\s*[*x×✖]?\\s*(' + NUM + ')\\s*(份|瓶|桶金|桶|个|单|张|根|套)', 'g');
     while ((m = re.exec(text))) {
       var info2 = lexInfo(m[1]);
-      add(info2[1], cnNumber(m[2]), m[3].indexOf('桶') === 0 ? '桶' : '份', m.index, m[0].length);
+      add(info2[1], cnNumber(m[2]),
+        m[3].indexOf('桶') === 0 ? '桶' : (m[3] === '瓶' ? '瓶' : '份'), m.index, m[0].length);
     }
     // 接贵人 / 贵人N份 / 裸贵人
     re = new RegExp('接贵人(?:\\s*(' + NUM + ')\\s*份)?', 'g');
@@ -127,6 +134,8 @@
   function parseSenderLine(line, nextLine, nextNextLine) {
     var t = line.trim();
     if (!t || DATETIME_LINE.test(t)) return null;
+    // 分组标记行和星期行不是发送人昵称，交给分组解析处理
+    if (/^[✅🧧（(]/.test(t) || /^(星期|周)[一二三四五六日天]$/.test(t)) return null;
     var m = t.match(/^(.{1,30}?)[（(]\s*\d{3,}\s*[）)]\s*[:：]\s*(.*)$/);
     if (m) return { customer: stripEmoji(m[1]), rest: m[2] || '' };
     m = t.match(/^(.{1,30}?)\s+\d{1,2}:\d{2}(?::\d{2})?\s*[:：]?\s*(.*)$/);
@@ -210,6 +219,8 @@
       /姓名\s*[:：]?/g, /生辰\s*[:：]?/g, /属相\s*[:：]?/g, /属[鼠牛虎兔龙蛇马羊猴鸡狗猪]/g,
       /阿赞[^\s，,。＋+]{1,6}/g,
       /阳历|阴历|农历/g, /男孩|女孩|小孩|夫妻|一对一/g,
+      /星期[一二三四五六日天]|周[一二三四五六日天]/g, /\d+\s*岁/g,
+      /(?:✖️|✖|×|✕|\*|x|X)\s*(?:\d+|[一二两三四五六七八九十]+)\s*(?:份|瓶|桶金|桶|方|个|单|张)?/g,
       /[子丑寅卯辰巳午未申酉戌亥]时|吉时|时辰/g,
       new RegExp('[' + ZODIAC + ']', 'g'), /[男女]/g,
       /订单|地址|电话|收货|来了|发给你/g,
@@ -347,10 +358,73 @@
     });
   }
 
+  // 分组订单：✅子客户/家庭名，下面“🧧项目名”一行，接着多个人名行，
+  // 每个人算该项目一份；行尾 ✖️两份/✖️四方/✖️1份/✖️3瓶 覆盖数量。
+  var MULT_RE = new RegExp('(?:✖️|✖|×|✕|\\*|x|X)\\s*(' + NUM + ')\\s*(份|瓶|桶金|桶|方|个|单|张)?');
+  function parseGroupedMessage(msg, records) {
+    if (msg.body.indexOf('🧧') < 0) return false;
+    var customer = msg.customer || '';
+    var current = null; // {project, qty, unit}
+    function processPerson(line) {
+      var persons = findPersons(line, scanProjects(line));
+      if (!persons.length) return;
+      var qty = current ? current.qty : 1;
+      var unit = current ? current.unit : '份';
+      var mult = line.match(MULT_RE);
+      if (mult) {
+        var n = cnNumber(mult[1]);
+        if (n != null) {
+          qty = n;
+          if (mult[2] === '方') unit = '份'; // 接贵人下 ✖️四方 = 贵人4份
+          else if (mult[2] === '瓶') unit = '瓶';
+          else if (mult[2] && mult[2].indexOf('桶') === 0) unit = '桶';
+          else if (mult[2]) unit = '份';
+        }
+      }
+      persons.forEach(function (person) {
+        records.push({
+          customer: customer, person: person.name,
+          project: current ? current.project : '待确认', qty: qty, unit: unit
+        });
+      });
+    }
+    function setProject(segment) {
+      segment = segment.trim();
+      if (!segment) { current = null; return; }
+      var projects = scanProjects(segment);
+      if (projects.length) {
+        current = { project: projects[0].project, qty: projects[0].qty, unit: projects[0].unit };
+      } else {
+        // 词表外新项目：取段首词作项目名，每人一份
+        var head = stripEmoji(segment.split(/[\s，,]/)[0] || '');
+        current = head && !hasDate(head) ? { project: head, qty: 1, unit: '份' } : null;
+      }
+      // 项目与人同行（如“🧧接贵人 姓名… ✖️四方”）
+      if (hasDate(segment)) processPerson(segment);
+    }
+    msg.body.split('\n').forEach(function (raw) {
+      var line = raw.trim();
+      if (!line) return;
+      if (line.indexOf('✅') >= 0) {
+        var parts = line.split('🧧');
+        var family = stripEmoji(parts[0].replace(/✅/g, ''));
+        if (family) { customer = family; current = null; }
+        if (parts.length > 1) setProject(parts.slice(1).join('🧧'));
+        return;
+      }
+      if (line.indexOf('🧧') >= 0) { setProject(line.slice(line.indexOf('🧧') + 2)); return; }
+      if (!hasDate(line)) return; // 标题行、聊天行、（星期四）等忽略
+      if (isAddressLine(line)) return;
+      processPerson(line);
+    });
+    return true;
+  }
+
   // 主入口：文本 -> 记录（同客户+同人+同项目+同单位合并）
   function parseOrders(text) {
     var records = [];
     splitMessages(text).forEach(function (msg) {
+      if (parseGroupedMessage(msg, records)) return;
       splitEntries(msg.body).forEach(function (entry) { parseEntry(msg.customer, entry, records); });
     });
     var merged = [], seen = {};
