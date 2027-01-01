@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="统计小程序">
+<title>统计小程序</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="topbar"><h1>统计小程序</h1><span id="saveState" class="save-state">记录已保存</span></header>
+
+<main>
+  <section id="tab-stats" class="tab active">
+    <div class="card">
+      <label class="label" for="paste">把微信群订单文字粘贴到这里</label>
+      <textarea id="paste" rows="8" placeholder="直接粘贴就可以，客户名会自动识别，不用手填。"></textarea>
+      <div class="row">
+        <button id="btnParse" class="btn primary big">识别统计</button>
+        <button id="btnClearInput" class="btn">清空输入</button>
+      </div>
+      <p id="parseMsg" class="msg"></p>
+    </div>
+    <div class="card">
+      <div class="row spread"><strong>今日合计</strong><span id="todayTotal">0</span></div>
+      <button id="btnTable" class="btn primary big block">生成表格图片（转发用）</button>
+      <div class="row">
+        <button id="btnCopy" class="btn">复制汇总</button>
+        <button id="btnCsv" class="btn">导出表格文件</button>
+      </div>
+      <button id="btnClearAll" class="btn danger block">清空</button>
+    </div>
+  </section>
+
+  <section id="tab-detail" class="tab">
+    <div class="card"><strong>明细</strong><div id="detailList" class="list"></div></div>
+  </section>
+
+  <section id="tab-summary" class="tab">
+    <div class="card"><strong>按项目</strong><div id="sumProject" class="list"></div></div>
+    <div class="card"><strong>按客户</strong><div id="sumCustomer" class="list"></div></div>
+    <div class="card"><strong>按人</strong><div id="sumPerson" class="list"></div></div>
+    <button id="btnTable2" class="btn primary big block">生成表格图片（转发用）</button>
+  </section>
+</main>
+
+<nav class="tabbar">
+  <button data-tab="tab-stats" class="active">统计</button>
+  <button data-tab="tab-detail">明细</button>
+  <button data-tab="tab-summary">汇总</button>
+</nav>
+
+<div id="imgModal" class="modal hidden">
+  <div class="modal-box">
+    <img id="tableImg" alt="统计表格">
+    <div class="row">
+      <button id="btnShareImg" class="btn primary">分享转发</button>
+      <button id="btnSaveImg" class="btn">保存图片</button>
+      <button id="btnCloseImg" class="btn">关闭</button>
+    </div>
+    <p class="msg">也可以长按图片保存。</p>
+  </div>
+</div>
+
+<script src="config.js"></script>
+<script src="parser.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
