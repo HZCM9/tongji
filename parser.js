@@ -6,20 +6,35 @@
   function cnNumber(s) {
     if (!s) return null;
     if (/^\d+$/.test(s)) return parseInt(s, 10);
-    if (s === '十') return 10;
-    var m = s.match(/^([一二两三四五六七八九])?十([一二三四五六七八九])?$/);
-    if (m) return (m[1] ? CN_DIGITS[m[1]] : 1) * 10 + (m[2] ? CN_DIGITS[m[2]] : 0);
-    if (/^[零〇一二两三四五六七八九]$/.test(s)) return CN_DIGITS[s];
+    // 通用中文数字：一百零八=108、一百一十八=118、二十三=23
+    if (/^[零〇一二两三四五六七八九十百千]+$/.test(s)) {
+      var total = 0, section = 0, num = 0, seen = false;
+      var units = { '十': 10, '百': 100, '千': 1000 };
+      for (var i = 0; i < s.length; i++) {
+        var ch = s[i];
+        if (units[ch]) { section += (num || 1) * units[ch]; num = 0; seen = true; }
+        else if (CN_DIGITS[ch] != null) { num = CN_DIGITS[ch]; seen = true; }
+        else return null;
+      }
+      total = section + num;
+      return seen ? total : null;
+    }
     return null;
   }
-  var NUM = '(?:\\d+|[一二两三四五六七八九]?十[一二三四五六七八九]?|[一二两三四五六七八九])';
+  var NUM = '(?:\\d+|[一二两三四五六七八九]百[零〇一二三四五六七八九十]*|[一二两三四五六七八九]?十[一二三四五六七八九]?|[一二两三四五六七八九])';
+  // 全角数字/字母转半角，粘贴时常见
+  function normalizeText(s) {
+    return String(s || '').replace(/[０-９Ａ-Ｚａ-ｚ]/g, function (c) {
+      return String.fromCharCode(c.charCodeAt(0) - 0xFEE0);
+    });
+  }
 
   function stripEmoji(s) {
     return s.replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\uFE0F]/gu, '').replace(/\s+/g, ' ').trim();
   }
 
   var DATETIME_LINE = /^\d{4}年\d{1,2}月\d{1,2}日\s+\d{1,2}:\d{2}(?::\d{2})?$/;
-  var DATE_RE_SRC = '(?:\\d{4}年\\d{1,2}月\\d{1,2}[日号]?|\\d{1,2}号\\s*\\d{1,2}月\\s*\\d{4}年|\\d{4}[-.]\\d{1,2}[-.]\\d{1,2}|\\d{4}\\s*\\/\\s*\\d{1,2}\\s*\\/\\s*\\d{1,2}|\\d{4}\\.\\d{4}|\\d{4}[-.]\\d{1,2}\\s+\\d{1,2}|\\d{4}\\s+\\d{1,2}\\s+\\d{1,2})';
+  var DATE_RE_SRC = '(?:\\d{4}年\\d{1,2}月\\d{1,2}[日号]?|\\d{2}年\\d{1,2}月\\d{1,2}[日号]|\\d{1,2}号\\s*\\d{1,2}月\\s*\\d{4}年|\\d{4}[-.]\\d{1,2}[-.]\\d{1,2}|\\d{4}\\s*\\/\\s*\\d{1,2}\\s*\\/\\s*\\d{1,2}|\\d{4}\\.\\d{4}|\\d{4}[-.]\\d{1,2}\\s+\\d{1,2}|\\d{4}\\s+\\d{1,2}\\s+\\d{1,2})';
   function hasDate(s) { return new RegExp(DATE_RE_SRC).test(s); }
 
   // 项目词表：[写法, 归一名称, 默认单位]，长词在前避免被短词截断
@@ -28,9 +43,12 @@
     ['至尊补财库','至尊补财库','份'], ['清水寺健康符','清水寺健康符','份'],
     ['清水寺捐香油','清水寺捐香油','瓶'], ['全家福挂灯笼','全家福挂灯笼','份'],
     ['加强学业符','加强学业符','份'], ['小孩学业符','小孩学业符','份'],
-    ['学业符加强','加强学业符','份'], ['学业符','学业符','份'], ['学业府','学业府','份'],
-    ['健康桶','健康桶','桶'], ['健康符','健康符','份'], ['消灾府','消灾符','份'], ['消灾符','消灾符','份'],
-    ['事业符','事业符','份'], ['化太岁','化太岁','份'], ['补财库','正常补财库','份'],
+    ['学业符加强版','加强学业符','份'], ['学业符加强','加强学业符','份'],
+    ['学业符','学业符','份'], ['学业府','学业府','份'], ['学业福','学业符','份'],
+    ['健康桶','健康桶','桶'], ['健康符','健康符','份'], ['健康福','健康符','份'],
+    ['消灾府','消灾符','份'], ['消灾符','消灾符','份'], ['消灾福','消灾符','份'],
+    ['事业符','事业符','份'], ['事业福','事业符','份'],
+    ['化太岁符','化太岁','份'], ['化太岁','化太岁','份'], ['补财库','正常补财库','份'],
     ['踩小人','踩小人','份'], ['化凶星','化凶星','份'], ['化煞','化煞','份'],
     ['开财门','开财门','份'], ['神符','神符','份'], ['请健康','健康','份'],
     ['健康','健康','份'], ['消灾','消灾','份'], ['学业','学业','份'],
@@ -90,22 +108,55 @@
     re = new RegExp('(' + NUM + ')\\s*桶\\s*一对一', 'g');
     while ((m = re.exec(text))) add('一对一', cnNumber(m[1]), '单', m.index, m[0].length, { couple: true });
     // 补财库N桶金/N桶、N桶补财库（没写一对一/至尊）：正常补财库
-    re = new RegExp('补财库\\s*(' + NUM + ')\\s*桶金?', 'g');
+    re = new RegExp('补财库金?\\s*(' + NUM + ')\\s*桶金?', 'g');
     while ((m = re.exec(text))) add('正常补财库', cnNumber(m[1]), '桶', m.index, m[0].length);
     re = new RegExp('(' + NUM + ')\\s*桶金?\\s*补财库', 'g');
     while ((m = re.exec(text))) add('正常补财库', cnNumber(m[1]), '桶', m.index, m[0].length);
+    // 18神符3份：18 是品名一部分，3份是数量（先认，避免被通用项目数量抢走）
+    re = new RegExp('(' + NUM + ')\\s*神符\\s*(' + NUM + ')\\s*份', 'g');
+    while ((m = re.exec(text))) {
+      var pn = cnNumber(m[1]);
+      add((pn != null ? pn : m[1]) + '神符', cnNumber(m[2]), '份', m.index, m[0].length);
+    }
+    // 项目各N份/每人N份：一组项目下面多个人时每人这个数量
+    re = new RegExp('(' + LEX_ALT + ')\\s*(?:各|每人)\\s*(' + NUM + ')\\s*(份|桶金|桶|瓶)', 'g');
+    while ((m = re.exec(text))) {
+      var info0 = lexInfo(m[1]);
+      add(info0[1], cnNumber(m[2]),
+        m[3].indexOf('桶') === 0 ? '桶' : (m[3] === '瓶' ? '瓶' : '份'), m.index, m[0].length);
+    }
+    // N份+项目：5份加强学业符、18份开财门（要在通用 N桶 之前认，
+    // 否则“健康桶2桶”的2桶会被通用规则先抢走）
+    re = new RegExp('(' + NUM + ')\\s*份\\s*(' + LEX_ALT + ')', 'g');
+    while ((m = re.exec(text))) {
+      var info1 = lexInfo(m[2]);
+      add(info1[1], cnNumber(m[1]), '份', m.index, m[0].length);
+    }
+    // 项目+N份/桶：加强学业符5份、健康桶2桶、小孩学业符*2份
+    re = new RegExp('(' + LEX_ALT + ')\\s*[*x×✖]?\\s*(' + NUM + ')\\s*(份|瓶|桶金|桶|个|单|张|根|套)', 'g');
+    while ((m = re.exec(text))) {
+      var info2 = lexInfo(m[1]);
+      add(info2[1], cnNumber(m[2]),
+        m[3].indexOf('桶') === 0 ? '桶' : (m[3] === '瓶' ? '瓶' : '份'), m.index, m[0].length);
+    }
+    // 项目×N（没写单位）：化太岁×2
+    re = new RegExp('(' + LEX_ALT + ')\\s*(?:✖️|✖|×|✕|\\*)\\s*(' + NUM + ')(?![\\d年月日号岁])', 'g');
+    while ((m = re.exec(text))) {
+      var info3 = lexInfo(m[1]);
+      add(info3[1], cnNumber(m[2]), info3[2], m.index, m[0].length);
+    }
+    // 项目后裸数字：化太岁3（不跟年月日，避免误认生日）
+    re = new RegExp('(' + LEX_ALT + ')\\s*(\\d{1,3})(?![\\d年月日号岁:：])', 'g');
+    while ((m = re.exec(text))) {
+      var info4 = lexInfo(m[1]);
+      add(info4[1], parseInt(m[2], 10), info4[2], m.index, m[0].length);
+    }
     // N桶金（分项写法，项目名可能继承汇总行，见 parseEntry）
     re = new RegExp('(' + NUM + ')\\s*桶金', 'g');
     while ((m = re.exec(text))) add('桶金', cnNumber(m[1]), '桶', m.index, m[0].length, { subitem: true });
     // N桶：十八桶=18单
     re = new RegExp('(' + NUM + ')\\s*桶', 'g');
     while ((m = re.exec(text))) add('桶', cnNumber(m[1]), '单', m.index, m[0].length);
-    // 18神符3份：18 是品名一部分，3份是数量（推断，见报告）
-    re = new RegExp('(' + NUM + ')\\s*神符\\s*(' + NUM + ')\\s*份', 'g');
-    while ((m = re.exec(text))) {
-      var pn = cnNumber(m[1]);
-      add((pn != null ? pn : m[1]) + '神符', cnNumber(m[2]), '份', m.index, m[0].length);
-    }
     // N方接贵人：8方接贵人=贵人8份
     re = new RegExp('(' + NUM + ')\\s*方\\s*接贵人(?:\\s*(' + NUM + ')\\s*份)?', 'g');
     while ((m = re.exec(text))) {
@@ -123,19 +174,6 @@
     while ((m = re.exec(text))) {
       var b2 = cnNumber(m[1]), mu2 = m[2] ? cnNumber(m[2]) : 1;
       if (b2 != null && mu2 != null) add('贵人', b2 * mu2, '份', m.index, m[0].length);
-    }
-    // N份+项目：5份加强学业符、18份开财门
-    re = new RegExp('(' + NUM + ')\\s*份\\s*(' + LEX_ALT + ')', 'g');
-    while ((m = re.exec(text))) {
-      var info1 = lexInfo(m[2]);
-      add(info1[1], cnNumber(m[1]), '份', m.index, m[0].length);
-    }
-    // 项目+N份/桶：加强学业符5份、学业符加强5份、小孩学业符*2份
-    re = new RegExp('(' + LEX_ALT + ')\\s*[*x×✖]?\\s*(' + NUM + ')\\s*(份|瓶|桶金|桶|个|单|张|根|套)', 'g');
-    while ((m = re.exec(text))) {
-      var info2 = lexInfo(m[1]);
-      add(info2[1], cnNumber(m[2]),
-        m[3].indexOf('桶') === 0 ? '桶' : (m[3] === '瓶' ? '瓶' : '份'), m.index, m[0].length);
     }
     // 接贵人 / 贵人N份 / 裸贵人
     re = new RegExp('接贵人(?:\\s*(' + NUM + ')\\s*份)?', 'g');
@@ -179,7 +217,7 @@
 
   // 拆消息：支持“昵称一行、日期时间一行、正文”连续多条
   function splitMessages(text) {
-    var lines = String(text || '').replace(/\r\n?/g, '\n').split('\n');
+    var lines = normalizeText(text).replace(/\r\n?/g, '\n').split('\n');
     var msgs = [], cur = null, lastCustomer = '';
     for (var i = 0; i < lines.length; i++) {
       var t = lines[i].trim();
@@ -293,7 +331,7 @@
   }
 
   // 把一条消息正文拆成条目：项目行+人行合并，人后新项目行开新条目
-  function splitEntries(body) {
+  function splitEntries(body, report) {
     var rawLines = body.split('\n').map(function (x) { return x.trim(); }).filter(Boolean);
     var entries = [], cur = null;
     function dateCount(s) { var r = new RegExp(DATE_RE_SRC, 'g'); return (s.match(r) || []).length; }
@@ -303,7 +341,14 @@
       var keep = lineDate || lineProj || /姓名/.test(line) ||
         (/^[\u4e00-\u9fa5]{2,4}$/.test(line) && idx + 1 < rawLines.length &&
           (hasDate(rawLines[idx + 1]) || scanProjects(rawLines[idx + 1]).length > 0));
-      if (!keep) return; // 招呼行等忽略
+      if (!keep) {
+        // 有生日/项目特征却没被收进条目的行，报出来让用户核对
+        if (report && (lineDate || lineProj) &&
+            !/(多少钱|统计|算一下|拿纸|来了|发给|谢谢|好的|收到|请问)/.test(line)) {
+          report.unrecognized.push(line);
+        }
+        return; // 招呼行等忽略
+      }
       var startNew = false;
       if (cur && dateCount(cur) > 0) {
         var couplePending = /(夫妻|一对一)/.test(cur) && /桶/.test(cur) && dateCount(cur) < 2;
@@ -321,19 +366,47 @@
     return entries;
   }
 
-  function parseEntry(customer, entry, records) {
+  // 没写生日时找姓名：遮掉项目和杂词，剩下的2-4字中文串当姓名
+  function findNameNoDate(text, projects) {
+    var masked = text.split('');
+    function mask(a, b) { for (var i = a; i < b && i < masked.length; i++) masked[i] = ' '; }
+    (projects || []).forEach(function (p) { mask(p.index, p.end); });
+    var noise = [
+      /姓名\s*[:：]?/g, /属相\s*[:：]?/g, /属[鼠牛虎兔龙蛇马羊猴鸡狗猪]/g,
+      /阿赞[^\s，,。＋+]{1,6}/g, /阳历|阴历|农历|男孩|女孩|小孩|夫妻|一对一/g,
+      /(?:✖️|✖|×|✕|\*|x|X)\s*(?:\d+|[一二两三四五六七八九十百]+)\s*(?:份|瓶|桶金|桶|方|个|单|张)?/g,
+      /[子丑寅卯辰巳午未申酉戌亥]时|吉时|时辰/g,
+      new RegExp('[' + ZODIAC + ']', 'g'), /[男女]/g,
+      new RegExp(LEX_ALT, 'g'), /贵人|桶金/g
+    ];
+    noise.forEach(function (r) {
+      var mm, src = masked.join('');
+      while ((mm = r.exec(src))) mask(mm.index, mm.index + mm[0].length);
+    });
+    var runs = [], rr = /[\u4e00-\u9fa5]{2,4}/g, rm, clean = masked.join('');
+    while ((rm = rr.exec(clean))) {
+      if (/(这个|多少|钱|怎么|吗|请问|谢谢|好的|收到|麻烦|帮我|一下|全家|家人|孩子|老人|合单|订单|地址|电话|收货|来了|发给|统计|数量|算一下|拿纸)/.test(rm[0])) continue;
+      runs.push({ name: rm[0], index: rm.index, end: rm.index + rm[0].length });
+    }
+    return runs;
+  }
+
+  function parseEntry(customer, entry, records, report) {
     var projects = scanProjects(entry);
     var persons = findPersons(entry, projects);
+    if (!persons.length && projects.length) persons = findNameNoDate(entry, projects);
     function push(person, p) {
       records.push({ customer: customer || '', person: person, project: p.project, qty: p.qty, unit: p.unit });
     }
     if (!projects.length) {
+      if (report && persons.length) report.unrecognized.push(entry.split('\n')[0] + '（没认出项目）');
       persons.forEach(function (person) {
         records.push({ customer: customer || '', person: person.name, project: '待确认', qty: 1, unit: '份' });
       });
       return;
     }
     if (!persons.length) {
+      if (report) report.unrecognized.push(entry.split('\n')[0] + '（没认出姓名）');
       projects.forEach(function (p) { push('合单', p); });
       return;
     }
@@ -386,13 +459,17 @@
   // 分组订单：✅子客户/家庭名，下面“🧧项目名”一行，接着多个人名行，
   // 每个人算该项目一份；行尾 ✖️两份/✖️四方/✖️1份/✖️3瓶 覆盖数量。
   var MULT_RE = new RegExp('(?:✖️|✖|×|✕|\\*|x|X)\\s*(' + NUM + ')\\s*(份|瓶|桶金|桶|方|个|单|张)?');
-  function parseGroupedMessage(msg, records) {
+  function parseGroupedMessage(msg, records, report) {
     if (msg.body.indexOf('🧧') < 0) return false;
     var customer = msg.customer || '';
     var current = null; // {project, qty, unit}
     function processPerson(line) {
       var persons = findPersons(line, scanProjects(line));
-      if (!persons.length) return;
+      if (!persons.length) persons = findNameNoDate(line, scanProjects(line));
+      if (!persons.length) {
+        if (report && hasDate(line)) report.unrecognized.push(line + '（没认出姓名）');
+        return;
+      }
       var qty = current ? current.qty : 1;
       var unit = current ? current.unit : '份';
       var mult = line.match(MULT_RE);
@@ -438,19 +515,24 @@
         return;
       }
       if (line.indexOf('🧧') >= 0) { setProject(line.slice(line.indexOf('🧧') + 2)); return; }
-      if (!hasDate(line)) return; // 标题行、聊天行、（星期四）等忽略
       if (isAddressLine(line)) return;
+      // 没写生日的人行：已有项目段且整行只有姓名/性别/生肖/倍数才认，
+      // 标题/聊天行（每个项目多少数量…）忽略
+      if (!hasDate(line) && !(current &&
+          /^[\u4e00-\u9fa5]{2,4}[，,、\s]*[男女]?[，,、\s]*[鼠牛虎兔龙蛇马羊猴鸡狗猪]?[，,、\s]*((?:✖️|✖|×|✕|\*|x|X)\s*(?:\d+|[一二两三四五六七八九十百]+)\s*(?:份|瓶|桶|方)?)?$/.test(line))) return;
       processPerson(line);
     });
     return true;
   }
 
   // 主入口：文本 -> 记录（同客户+同人+同项目+同单位合并）
-  function parseOrders(text) {
+  function parseOrders(text, report) {
     var records = [];
     splitMessages(text).forEach(function (msg) {
-      if (parseGroupedMessage(msg, records)) return;
-      splitEntries(msg.body).forEach(function (entry) { parseEntry(msg.customer, entry, records); });
+      if (parseGroupedMessage(msg, records, report)) return;
+      splitEntries(msg.body, report).forEach(function (entry) {
+        parseEntry(msg.customer, entry, records, report);
+      });
     });
     var merged = [], seen = {};
     records.forEach(function (r) {
@@ -481,8 +563,20 @@
     };
   }
 
+  // 带未识别报告：records + 需要人工核对的行
+  function parseWithReport(text) {
+    var report = { unrecognized: [] };
+    var records = parseOrders(text, report);
+    var seen = {};
+    report.unrecognized = report.unrecognized.filter(function (x) {
+      if (seen[x]) return false; seen[x] = 1; return true;
+    }).slice(0, 50);
+    return { records: records, unrecognized: report.unrecognized };
+  }
+
   var api = {
-    parseOrders: parseOrders, summarize: summarize, cnNumber: cnNumber,
+    parseOrders: parseOrders, parseWithReport: parseWithReport,
+    summarize: summarize, cnNumber: cnNumber,
     splitMessages: splitMessages, scanProjects: scanProjects,
     normalizeBatch: normalizeBatch, batchFingerprint: batchFingerprint
   };

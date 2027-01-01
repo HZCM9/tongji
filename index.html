@@ -21,23 +21,64 @@
         <button id="btnClearInput" class="btn">清空输入</button>
       </div>
       <p id="parseMsg" class="msg"></p>
+      <div id="unrecBox" class="unrec hidden">
+        <strong>这些没认全，请核对一下：</strong>
+        <ul id="unrecList"></ul>
+        <p class="msg">认错的可以在下面手动补一条，明细里也能改数量、删单条。</p>
+      </div>
+      <button id="btnUndo" class="btn block hidden">撤销上次导入</button>
     </div>
+
+    <div class="card">
+      <strong>手动补一条</strong>
+      <div class="grid2">
+        <input id="mCustomer" placeholder="客户名">
+        <input id="mPerson" placeholder="姓名">
+        <input id="mProject" placeholder="项目，如化太岁">
+        <input id="mQty" type="number" inputmode="numeric" min="1" value="1" placeholder="数量">
+      </div>
+      <button id="btnManual" class="btn primary big block">添加这一条</button>
+    </div>
+
     <div class="card">
       <div class="row spread"><strong>今日合计</strong><span id="todayTotal">0</span></div>
+      <div class="row spread"><strong>全部合计</strong><span id="allTotal">0</span></div>
+      <p id="filterNote" class="msg"></p>
       <button id="btnTable" class="btn primary big block">生成表格图片（转发用）</button>
       <div class="row">
         <button id="btnCopy" class="btn">复制汇总</button>
         <button id="btnCsv" class="btn">导出表格文件</button>
       </div>
-      <button id="btnClearAll" class="btn danger block">清空</button>
+      <div class="row">
+        <button id="btnBackup" class="btn">备份导出</button>
+        <button id="btnRestore" class="btn">备份导入</button>
+        <input id="restoreFile" type="file" accept=".json,application/json" class="hidden">
+      </div>
+      <button id="btnClearAll" class="btn danger block">清空全部记录</button>
     </div>
   </section>
 
   <section id="tab-detail" class="tab">
-    <div class="card"><strong>明细</strong><div id="detailList" class="list"></div></div>
+    <div class="card">
+      <strong>明细</strong>
+      <input id="search" class="search" placeholder="搜姓名 / 客户 / 项目">
+      <div class="row">
+        <button class="btn filter-btn active" data-filter="all">全部</button>
+        <button class="btn filter-btn" data-filter="today">今天</button>
+        <button class="btn filter-btn" data-filter="yesterday">昨天</button>
+      </div>
+      <div class="row">
+        <input id="filterDate" type="date">
+        <button id="btnFilterDate" class="btn">看这一天</button>
+      </div>
+      <p id="detailNote" class="msg"></p>
+      <div id="detailList" class="list"></div>
+      <button id="btnShowAll" class="btn block hidden">显示全部明细</button>
+    </div>
   </section>
 
   <section id="tab-summary" class="tab">
+    <p id="sumFilterNote" class="msg"></p>
     <div class="card"><strong>按项目</strong><div id="sumProject" class="list"></div></div>
     <div class="card"><strong>按客户</strong><div id="sumCustomer" class="list"></div></div>
     <div class="card"><strong>按人</strong><div id="sumPerson" class="list"></div></div>
