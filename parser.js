@@ -24,12 +24,13 @@
 
   // 项目词表：[写法, 归一名称, 默认单位]，长词在前避免被短词截断
   var LEXICON = [
+    ['普通一对一补财库','普通一对一补财库','份'], ['一对一补财库','普通一对一补财库','份'],
     ['至尊补财库','至尊补财库','份'], ['清水寺健康符','清水寺健康符','份'],
     ['清水寺捐香油','清水寺捐香油','瓶'], ['全家福挂灯笼','全家福挂灯笼','份'],
     ['加强学业符','加强学业符','份'], ['小孩学业符','小孩学业符','份'],
     ['学业符加强','加强学业符','份'], ['学业符','学业符','份'], ['学业府','学业府','份'],
     ['健康桶','健康桶','桶'], ['健康符','健康符','份'], ['消灾府','消灾符','份'], ['消灾符','消灾符','份'],
-    ['事业符','事业符','份'], ['化太岁','化太岁','份'], ['补财库','补财库','份'],
+    ['事业符','事业符','份'], ['化太岁','化太岁','份'], ['补财库','正常补财库','份'],
     ['踩小人','踩小人','份'], ['化凶星','化凶星','份'], ['化煞','化煞','份'],
     ['开财门','开财门','份'], ['神符','神符','份'], ['请健康','健康','份'],
     ['健康','健康','份'], ['消灾','消灾','份'], ['学业','学业','份'],
@@ -56,22 +57,43 @@
       out.push(r);
     }
     var re, m;
-    // 夫妻补财库N桶金 / 补财库夫妻N桶金 / 一对一夫妻补财库N桶金：两人合单
-    re = new RegExp('(?:一对一\\s*)?夫妻\\s*补财库\\s*(' + NUM + ')\\s*桶金?|补财库\\s*夫妻\\s*(' + NUM + ')\\s*桶金?', 'g');
-    while ((m = re.exec(text))) add('补财库', cnNumber(m[1] || m[2]), '桶', m.index, m[0].length, { couple: true, summary: true });
-    // N桶一对一补财库：108桶一对一补财库=补财库108桶，每条单独算
-    re = new RegExp('(' + NUM + ')\\s*桶\\s*一对一\\s*补财库', 'g');
-    while ((m = re.exec(text))) add('补财库', cnNumber(m[1]), '桶', m.index, m[0].length, { couple: true });
-    // N桶一对一：十八桶=18单
-    re = new RegExp('(' + NUM + ')\\s*桶\\s*一对一', 'g');
-    while ((m = re.exec(text))) add('一对一', cnNumber(m[1]), '单', m.index, m[0].length, { couple: true });
-    // 至尊补财库（可带桶数）：项目名保留“至尊”，不并入普通补财库
-    re = new RegExp('至尊补财库\\s*(?:(' + NUM + ')\\s*(桶金|桶|份))?', 'g');
+    // 补财库分三类（价格不同）：明确写“一对一”=普通一对一补财库，
+    // 明确写“至尊”=至尊补财库，其余=正常补财库，汇总分开不混。
+    // N份至尊/一对一补财库：份数在前
+    re = new RegExp('(' + NUM + ')\\s*份\\s*至尊\\s*(?:一对一\\s*)?补财库', 'g');
+    while ((m = re.exec(text))) add('至尊补财库', cnNumber(m[1]), '份', m.index, m[0].length);
+    re = new RegExp('(' + NUM + ')\\s*份\\s*(?:普通\\s*)?一对一\\s*补财库', 'g');
+    while ((m = re.exec(text))) add('普通一对一补财库', cnNumber(m[1]), '份', m.index, m[0].length, { couple: true });
+    // 至尊补财库（可带桶数，含 N桶至尊补财库、至尊一对一补财库，至尊优先）
+    re = new RegExp('(' + NUM + ')\\s*桶金?\\s*至尊\\s*(?:一对一\\s*)?补财库', 'g');
+    while ((m = re.exec(text))) add('至尊补财库', cnNumber(m[1]), '桶', m.index, m[0].length);
+    re = new RegExp('至尊\\s*(?:一对一\\s*)?补财库\\s*(?:(' + NUM + ')\\s*(桶金|桶|份))?', 'g');
     while ((m = re.exec(text))) add('至尊补财库', m[1] ? cnNumber(m[1]) : 1,
       m[2] && m[2].indexOf('桶') === 0 ? '桶' : '份', m.index, m[0].length);
-    // 补财库N桶金/N桶
+    // 一对一夫妻补财库N桶金：普通一对一，两人合单
+    re = new RegExp('一对一\\s*夫妻\\s*补财库\\s*(' + NUM + ')\\s*桶金?', 'g');
+    while ((m = re.exec(text))) add('普通一对一补财库', cnNumber(m[1]), '桶', m.index, m[0].length, { couple: true, summary: true });
+    // 夫妻补财库N桶金 / 补财库夫妻N桶金（没写一对一）：正常补财库，两人合单
+    re = new RegExp('夫妻\\s*补财库\\s*(' + NUM + ')\\s*桶金?|补财库\\s*夫妻\\s*(' + NUM + ')\\s*桶金?', 'g');
+    while ((m = re.exec(text))) add('正常补财库', cnNumber(m[1] || m[2]), '桶', m.index, m[0].length, { couple: true, summary: true });
+    // N桶一对一补财库：108桶一对一补财库=普通一对一108桶，每条单独算
+    re = new RegExp('(' + NUM + ')\\s*桶\\s*一对一\\s*补财库', 'g');
+    while ((m = re.exec(text))) add('普通一对一补财库', cnNumber(m[1]), '桶', m.index, m[0].length, { couple: true });
+    // 一对一补财库N桶/份、补财库一对一N桶/份、普通一对一补财库
+    re = new RegExp('(?:普通\\s*)?一对一\\s*补财库\\s*(?:(' + NUM + ')\\s*(桶金|桶|份))?|补财库\\s*一对一\\s*(?:(' + NUM + ')\\s*(桶金|桶|份))?', 'g');
+    while ((m = re.exec(text))) {
+      var oq = m[1] || m[3], ou = m[2] || m[4];
+      add('普通一对一补财库', oq ? cnNumber(oq) : 1,
+        ou && ou.indexOf('桶') === 0 ? '桶' : '份', m.index, m[0].length, { couple: true });
+    }
+    // N桶一对一（没写补财库）：十八桶=18单
+    re = new RegExp('(' + NUM + ')\\s*桶\\s*一对一', 'g');
+    while ((m = re.exec(text))) add('一对一', cnNumber(m[1]), '单', m.index, m[0].length, { couple: true });
+    // 补财库N桶金/N桶、N桶补财库（没写一对一/至尊）：正常补财库
     re = new RegExp('补财库\\s*(' + NUM + ')\\s*桶金?', 'g');
-    while ((m = re.exec(text))) add('补财库', cnNumber(m[1]), '桶', m.index, m[0].length);
+    while ((m = re.exec(text))) add('正常补财库', cnNumber(m[1]), '桶', m.index, m[0].length);
+    re = new RegExp('(' + NUM + ')\\s*桶金?\\s*补财库', 'g');
+    while ((m = re.exec(text))) add('正常补财库', cnNumber(m[1]), '桶', m.index, m[0].length);
     // N桶金（分项写法，项目名可能继承汇总行，见 parseEntry）
     re = new RegExp('(' + NUM + ')\\s*桶金', 'g');
     while ((m = re.exec(text))) add('桶金', cnNumber(m[1]), '桶', m.index, m[0].length, { subitem: true });
@@ -315,14 +337,17 @@
       projects.forEach(function (p) { push('合单', p); });
       return;
     }
-    // 汇总+分项：补财库夫妻18桶金，下面 9桶金+9桶金两人，不要重复算
+    // 汇总+分项：补财库夫妻18桶金，下面 9桶金+9桶金两人，不要重复算；
+    // 分项继承汇总行的类别（正常/普通一对一/至尊）
     if (projects.length >= 3 && projects[0].summary) {
       var rest = projects.slice(1);
       var sum = rest.reduce(function (s, p) { return s + p.qty; }, 0);
-      if (sum === projects[0].qty && rest.every(function (p) { return p.subitem || p.project === '补财库'; })) {
+      if (sum === projects[0].qty && rest.every(function (p) {
+        return p.subitem || /补财库/.test(p.project);
+      })) {
         rest.forEach(function (p) {
           var owner = persons.filter(function (x) { return x.index >= p.end; })[0] || persons[persons.length - 1];
-          push(owner.name, { project: '补财库', qty: p.qty, unit: '桶' });
+          push(owner.name, { project: projects[0].project, qty: p.qty, unit: '桶' });
         });
         return;
       }
