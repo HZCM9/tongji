@@ -3,28 +3,55 @@
   var KEY = 'tongji-records-v1';
   var BATCH_KEY = 'tongji-batch-keys-v1';
   var DETAIL_CAP = 200; // 明细先显示200条，大批量不卡
+  var droppedOnLoad = 0;
   var records = load();
   var batchKeys = loadBatchKeys();
   var lastBlob = null;
   var lastImport = null; // {ids:[], fingerprint}
   var filter = { mode: 'all', date: '', search: '' };
-  var showAllDetail = false;
+  var detailLimit = DETAIL_CAP;
 
   function loadBatchKeys() {
-    try { return JSON.parse(localStorage.getItem(BATCH_KEY) || '[]'); } catch (e) { return []; }
+    try {
+      var v = JSON.parse(localStorage.getItem(BATCH_KEY) || '[]');
+      return Array.isArray(v) ? v.filter(function (x) { return typeof x === 'string'; }) : [];
+    } catch (e) { return []; }
   }
   function saveBatchKeys() {
-    try { localStorage.setItem(BATCH_KEY, JSON.stringify(batchKeys.slice(-200))); } catch (e) {}
+    try { localStorage.setItem(BATCH_KEY, JSON.stringify(batchKeys.slice(-500))); } catch (e) {}
   }
   function load() {
-    try { return JSON.parse(localStorage.getItem(KEY) || '[]'); } catch (e) { return []; }
+    var raw = null;
+    try { raw = localStorage.getItem(KEY); } catch (e) {}
+    if (!raw) return [];
+    var v;
+    try { v = JSON.parse(raw); } catch (e) {
+      // 数据损坏：先把原文留一份再清空，不能静默覆盖丢数据
+      try { localStorage.setItem(KEY + '-corrupt', raw); } catch (e2) {}
+      setTimeout(function () {
+        alert('本机记录数据损坏，已保留一份损坏副本。\n如果之前备份导出过，请用“备份导入”恢复。');
+      }, 300);
+      return [];
+    }
+    if (!Array.isArray(v)) return [];
+    var out = [], seenIds = {};
+    v.forEach(function (r) {
+      var clean = TongjiUtil.sanitizeRecord(r, newId);
+      if (!clean || seenIds[clean.id]) { droppedOnLoad++; return; }
+      seenIds[clean.id] = 1;
+      out.push(clean);
+    });
+    return out;
   }
   function newId() {
     return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
   }
-  records.forEach(function (r) { if (!r.id) r.id = newId(); });
+  if (droppedOnLoad) {
+    setTimeout(function () { setSaveState('有 ' + droppedOnLoad + ' 条损坏记录已忽略'); }, 300);
+  }
 
   // 记录先存本机（关页面/退出不消失）；配了后台接口再同步到服务器，见 BACKEND.md。
+  var lastStorageAlert = 0;
   function save() {
     var text = JSON.stringify(records);
     try {
@@ -37,16 +64,23 @@
       }
     } catch (e) {
       setSaveState('存储满了！请马上备份导出');
-      alert('手机存储满了，记录可能没存上。\n请点“备份导出”保存一份，再清空旧记录。');
-      return;
+      // 弹窗节流：连点改数量时不要每下都弹
+      if (Date.now() - lastStorageAlert > 60000) {
+        lastStorageAlert = Date.now();
+        alert('手机存储满了，记录可能没存上。\n请点“备份导出”保存一份，再清空旧记录。');
+      }
+      return false;
     }
     if (window.TONGJI_API_BASE) {
       fetch(window.TONGJI_API_BASE + '/api/records', {
         method: 'PUT', headers: { 'Content-Type': 'application/json' },
+        credentials: 'omit', referrerPolicy: 'no-referrer',
         body: JSON.stringify({ records: records })
-      }).then(function () { setSaveState('记录已保存到后台'); })
-        .catch(function () { setSaveState('已存本机，后台同步失败'); });
+      }).then(function (resp) {
+        setSaveState(resp.ok ? '记录已保存到后台' : '已存本机，后台同步失败');
+      }).catch(function () { setSaveState('已存本机，后台同步失败'); });
     }
+    return true;
   }
   function setSaveState(t) { document.getElementById('saveState').textContent = t; }
   // 本地日期（不能用UTC，凌晨会差一天）
@@ -56,8 +90,8 @@
     return d.getFullYear() + '-' + (m.length < 2 ? '0' + m : m) + '-' + (day.length < 2 ? '0' + day : day);
   }
   function today() { return localDate(); }
-  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) {
-    return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+    return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
 
   function filtered() {
     var y = new Date(); y.setDate(y.getDate() - 1);
@@ -93,31 +127,68 @@
     document.getElementById('filterNote').textContent = filterLabel();
     document.getElementById('sumFilterNote').textContent = filterLabel();
     document.getElementById('detailNote').textContent =
-      '共 ' + rows.length + ' 条' + (rows.length > DETAIL_CAP && !showAllDetail
-        ? '，先显示前 ' + DETAIL_CAP + ' 条' : '');
-    var shown = showAllDetail ? rows : rows.slice(0, DETAIL_CAP);
+      '共 ' + rows.length + ' 条' + (rows.length > detailLimit
+        ? '，先显示前 ' + detailLimit + ' 条' : '');
+    var shown = rows.slice(0, detailLimit);
     document.getElementById('detailList').innerHTML = shown.length
       ? shown.map(function (r) {
           return '<div class="detail-row"><span>' + esc(r.date || '') + ' ' +
             esc(r.customer || '未识别客户') + ' · ' + esc(r.person) + ' · ' + esc(r.project) +
             '</span><span class="qty-ctl">' +
-            '<button data-act="dec" data-id="' + r.id + '">－</button>' +
-            '<b>' + r.qty + esc(r.unit) + '</b>' +
-            '<button data-act="inc" data-id="' + r.id + '">＋</button>' +
-            '<button data-act="del" data-id="' + r.id + '" class="del">删</button>' +
+            '<button data-act="dec" data-id="' + esc(r.id) + '">－</button>' +
+            '<b>' + esc(r.qty) + esc(r.unit) + '</b>' +
+            '<button data-act="inc" data-id="' + esc(r.id) + '">＋</button>' +
+            '<button data-act="del" data-id="' + esc(r.id) + '" class="del">删</button>' +
             '</span></div>';
         }).join('')
       : '<div class="empty">没有符合的记录。</div>';
     var btnAll = document.getElementById('btnShowAll');
-    btnAll.classList.toggle('hidden', !(rows.length > DETAIL_CAP && !showAllDetail));
+    btnAll.classList.toggle('hidden', !(rows.length > detailLimit));
+    btnAll.textContent = '显示更多明细（还有 ' + (rows.length - detailLimit) + ' 条）';
     fill('sumProject', s.byProject); fill('sumCustomer', s.byCustomer);
-    fill('sumPerson', s.byPerson.slice(0, DETAIL_CAP));
+    fill('sumPerson', s.byPerson);
+  }
+  function unitBreakdown(r) {
+    if (!r.units) return '';
+    var keys = Object.keys(r.units);
+    if (keys.length < 2) return '';
+    return '（' + keys.map(function (u) { return u + r.units[u]; }).join(' + ') + '）';
   }
   function fill(id, rows) {
-    document.getElementById(id).innerHTML = rows.length
-      ? rows.map(function (r) { return '<div><span>' + esc(r.name) + '</span><b>' + r.qty + '</b></div>'; }).join('')
+    var shown = rows.slice(0, DETAIL_CAP);
+    var html = shown.length
+      ? shown.map(function (r) {
+          return '<div><span>' + esc(r.name) + esc(unitBreakdown(r)) + '</span><b>' + esc(r.qty) + '</b></div>';
+        }).join('')
       : '<div class="empty">暂无</div>';
+    if (rows.length > DETAIL_CAP) {
+      html += '<div class="empty">…还有 ' + (rows.length - DETAIL_CAP) + ' 项，搜索或导出看全部</div>';
+    }
+    document.getElementById(id).innerHTML = html;
   }
+
+  // 撤销条：清空全部/删单条后 30 秒内可恢复
+  var undoToast = document.createElement('div');
+  undoToast.id = 'undoToast';
+  undoToast.innerHTML = '<span></span><button type="button">撤销恢复</button>';
+  undoToast.style.display = 'none';
+  document.body.appendChild(undoToast);
+  var undoAction = null, undoTimer = null;
+  function showUndo(label, fn) {
+    undoAction = fn;
+    undoToast.querySelector('span').textContent = label;
+    undoToast.style.display = 'flex';
+    clearTimeout(undoTimer);
+    undoTimer = setTimeout(function () {
+      undoToast.style.display = 'none'; undoAction = null;
+    }, 30000);
+  }
+  undoToast.querySelector('button').onclick = function () {
+    if (undoAction) undoAction();
+    undoAction = null;
+    undoToast.style.display = 'none';
+    clearTimeout(undoTimer);
+  };
 
   // 明细单条改数量/删除
   document.getElementById('detailList').addEventListener('click', function (e) {
@@ -125,59 +196,86 @@
     if (!b) return;
     var r = records.filter(function (x) { return x.id === b.dataset.id; })[0];
     if (!r) return;
-    if (b.dataset.act === 'inc') r.qty += 1;
+    if (b.dataset.act === 'inc') { if (r.qty >= TongjiUtil.MAX_QTY) return; r.qty += 1; }
     else if (b.dataset.act === 'dec') { if (r.qty > 1) r.qty -= 1; else return; }
     else if (b.dataset.act === 'del') {
       if (!confirm('删掉这一条？\n' + (r.customer || '') + ' ' + r.person + ' ' + r.project + ' ' + r.qty + r.unit)) return;
+      var idx = records.indexOf(r);
       records = records.filter(function (x) { return x.id !== r.id; });
+      showUndo('已删一条', function () {
+        records.splice(Math.min(idx, records.length), 0, r);
+        save(); render();
+      });
     }
     save(); render();
   });
-  document.getElementById('btnShowAll').onclick = function () { showAllDetail = true; render(); };
+  document.getElementById('btnShowAll').onclick = function () { detailLimit += 500; render(); };
 
   // 搜索 + 日期筛选
+  var searchTimer = null;
   document.getElementById('search').addEventListener('input', function (e) {
-    filter.search = e.target.value.trim(); showAllDetail = false; render();
+    var v = e.target.value.trim();
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(function () {
+      filter.search = v; detailLimit = DETAIL_CAP; render();
+    }, 150);
   });
   document.querySelectorAll('.filter-btn').forEach(function (b) {
     b.onclick = function () {
       document.querySelectorAll('.filter-btn').forEach(function (x) { x.classList.remove('active'); });
       b.classList.add('active');
-      filter.mode = b.dataset.filter; showAllDetail = false; render();
+      filter.mode = b.dataset.filter; detailLimit = DETAIL_CAP; render();
     };
   });
   document.getElementById('btnFilterDate').onclick = function () {
     var v = document.getElementById('filterDate').value;
     if (!v) { alert('先选一个日期。'); return; }
     document.querySelectorAll('.filter-btn').forEach(function (x) { x.classList.remove('active'); });
-    filter.mode = 'date'; filter.date = v; showAllDetail = false; render();
+    filter.mode = 'date'; filter.date = v; detailLimit = DETAIL_CAP; render();
   };
 
   document.getElementById('btnParse').onclick = function () {
     var text = document.getElementById('paste').value.trim();
     var msg = document.getElementById('parseMsg');
     if (!text) { msg.textContent = '先把微信订单文字粘贴进来。'; return; }
+    if (text.length > 300000) {
+      msg.textContent = '这批太大了（' + text.length + '字），请分几批粘贴，避免手机卡住。';
+      return;
+    }
     var result = TongjiParser.parseWithReport(text);
     var found = result.records;
     if (!found.length) { msg.textContent = '没识别到订单，检查一下粘贴的内容。'; return; }
-    // 重复批次检测：正文相同（忽略昵称行和时间行）默认不重复统计
+    // 重复批次检测：正文相同（忽略昵称/时间/标点/繁简）默认不重复统计；
+    // 旧版指纹也查，升级前导入过的批次照样认得出
     var fingerprint = TongjiParser.batchFingerprint(text);
-    if (batchKeys.indexOf(fingerprint) >= 0) {
+    var legacy = TongjiParser.batchFingerprintLegacy(text);
+    var alreadyKnown = batchKeys.indexOf(fingerprint) >= 0 || batchKeys.indexOf(legacy) >= 0;
+    if (alreadyKnown) {
       if (!confirm('这批订单好像已经导入过了（正文相同）。\n确定是新单、要再导入一次吗？')) {
         msg.textContent = '已取消，没有重复统计。';
         return;
       }
-    } else {
-      batchKeys.push(fingerprint);
-      saveBatchKeys();
     }
     var ids = [];
     found.forEach(function (r) {
       r.date = today(); r.id = newId(); ids.push(r.id); records.push(r);
     });
-    lastImport = { ids: ids, fingerprint: fingerprint };
+    if (!save()) {
+      // 没存上就回滚，批次键也不记，免得下次重粘被误判重复
+      records = records.filter(function (r) { return ids.indexOf(r.id) < 0; });
+      msg.textContent = '存储满了，这批没有导入。请备份导出后清空旧记录再粘贴。';
+      render();
+      return;
+    }
+    if (!alreadyKnown) {
+      batchKeys.push(fingerprint);
+      if (legacy !== fingerprint) batchKeys.push(legacy);
+      batchKeys = batchKeys.slice(-500);
+      saveBatchKeys();
+    }
+    lastImport = { ids: ids, fingerprint: fingerprint, legacy: legacy, addedKey: !alreadyKnown };
     document.getElementById('btnUndo').classList.remove('hidden');
-    save(); render();
+    render();
     msg.textContent = '识别了 ' + found.length + ' 条，已保存。';
     var box = document.getElementById('unrecBox');
     if (result.unrecognized.length) {
@@ -193,8 +291,13 @@
     if (!confirm('撤销上次导入的 ' + lastImport.ids.length + ' 条？')) return;
     var ids = lastImport.ids;
     records = records.filter(function (r) { return ids.indexOf(r.id) < 0; });
-    batchKeys = batchKeys.filter(function (k) { return k !== lastImport.fingerprint; });
-    saveBatchKeys();
+    // 只有这次导入新记的批次键才删；重复确认导入的撤销不能把第一次的键也删掉
+    if (lastImport.addedKey) {
+      batchKeys = batchKeys.filter(function (k) {
+        return k !== lastImport.fingerprint && k !== lastImport.legacy;
+      });
+      saveBatchKeys();
+    }
     lastImport = null;
     document.getElementById('btnUndo').classList.add('hidden');
     document.getElementById('unrecBox').classList.add('hidden');
@@ -208,10 +311,15 @@
   };
   document.getElementById('btnClearAll').onclick = function () {
     if (!records.length) return;
-    if (!confirm('确定清空全部统计记录吗？清空后不能恢复。建议先备份导出。')) return;
+    if (!confirm('确定清空全部统计记录吗？\n清空后 30 秒内可以撤销恢复，之后不能恢复。建议先备份导出。')) return;
+    var snapshot = records, snapshotKeys = batchKeys;
     records = []; batchKeys = []; lastImport = null;
     document.getElementById('btnUndo').classList.add('hidden');
     saveBatchKeys(); save(); render();
+    showUndo('已清空全部记录', function () {
+      records = snapshot; batchKeys = snapshotKeys;
+      saveBatchKeys(); save(); render();
+    });
   };
 
   // 手动补一条
@@ -219,12 +327,17 @@
     var person = document.getElementById('mPerson').value.trim();
     var project = document.getElementById('mProject').value.trim();
     var qty = parseInt(document.getElementById('mQty').value, 10);
-    if (!person || !project || !(qty > 0)) { alert('姓名、项目、数量都要填。'); return; }
-    records.push({
+    if (!person || !project || !(qty > 0) || qty > TongjiUtil.MAX_QTY) {
+      alert('姓名、项目、数量都要填，数量要在 1 到 ' + TongjiUtil.MAX_QTY + ' 之间。');
+      return;
+    }
+    var manual = TongjiUtil.sanitizeRecord({
       id: newId(), date: today(),
       customer: document.getElementById('mCustomer').value.trim(),
       person: person, project: project, qty: qty, unit: '份'
-    });
+    }, newId);
+    if (!manual) { alert('姓名、项目、数量都要填。'); return; }
+    records.push(manual);
     document.getElementById('mPerson').value = '';
     document.getElementById('mProject').value = '';
     document.getElementById('mQty').value = '1';
@@ -235,7 +348,9 @@
   function summaryText() {
     var s = TongjiParser.summarize(filtered());
     function lines(title, rows) {
-      return title + '\n' + rows.map(function (r) { return r.name + '：' + r.qty; }).join('\n');
+      return title + '\n' + rows.map(function (r) {
+        return r.name + unitBreakdown(r) + '：' + r.qty;
+      }).join('\n');
     }
     return '统计汇总 ' + today() + (filterLabel() ? '\n' + filterLabel() : '') +
       '\n合计：' + s.totalQty + '\n\n' +
@@ -244,16 +359,19 @@
   }
   document.getElementById('btnCopy').onclick = function () {
     var t = summaryText();
-    if (navigator.clipboard) navigator.clipboard.writeText(t).then(function () { alert('汇总已复制，可以粘贴到微信。'); });
-    else prompt('复制下面的汇总：', t);
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(t)
+        .then(function () { alert('汇总已复制，可以粘贴到微信。'); })
+        .catch(function () { prompt('复制下面的汇总：', t); });
+    } else prompt('复制下面的汇总：', t);
   };
   document.getElementById('btnCsv').onclick = function () {
     var rows = [['日期', '客户', '姓名', '项目', '数量', '单位']].concat(filtered().map(function (r) {
       return [r.date || '', r.customer || '', r.person, r.project, r.qty, r.unit];
     }));
     var csv = '\ufeff' + rows.map(function (r) {
-      return r.map(function (c) { return '"' + String(c).replace(/"/g, '""') + '"'; }).join(',');
-    }).join('\n');
+      return r.map(TongjiUtil.csvCell).join(',');
+    }).join('\r\n');
     download(new Blob([csv], { type: 'text/csv' }), '统计-' + today() + '.csv');
   };
 
@@ -268,27 +386,56 @@
   document.getElementById('restoreFile').addEventListener('change', function (e) {
     var file = e.target.files[0];
     if (!file) return;
+    if (file.size > 5 * 1024 * 1024) {
+      alert('这个文件太大了，不像统计备份文件。');
+      e.target.value = '';
+      return;
+    }
     var reader = new FileReader();
     reader.onload = function () {
       try {
         var data = JSON.parse(reader.result);
+        if (data && !Array.isArray(data) && data.app && data.app !== 'tongji') throw new Error('bad');
         var incoming = Array.isArray(data) ? data : data.records;
-        if (!Array.isArray(incoming)) throw new Error('bad');
+        if (!Array.isArray(incoming) || incoming.length > 20000) throw new Error('bad');
+        // 先逐条校验清洗（类型/长度/数量/id），坏数据整条丢弃，不直接进记录
         var have = {};
         records.forEach(function (r) { have[r.id] = 1; });
-        var added = 0;
+        var cleanList = [], skipped = 0;
         incoming.forEach(function (r) {
-          if (!r || !r.person || !r.project) return;
-          if (!r.id) r.id = newId();
-          if (have[r.id]) return;
-          have[r.id] = 1;
-          records.push(r); added++;
+          var clean = TongjiUtil.sanitizeRecord(r, newId);
+          if (!clean || have[clean.id]) { skipped++; return; }
+          have[clean.id] = 1;
+          cleanList.push(clean);
         });
-        save(); render();
-        alert('导入完成，新增 ' + added + ' 条（重复的自动跳过）。');
+        if (!cleanList.length) {
+          alert('没有可导入的新记录（重复或格式不对的已跳过 ' + skipped + ' 条）。');
+          e.target.value = '';
+          return;
+        }
+        if (!confirm('将导入 ' + cleanList.length + ' 条记录' +
+            (skipped ? '，跳过重复/坏数据 ' + skipped + ' 条' : '') + '。确定导入吗？')) {
+          e.target.value = '';
+          return;
+        }
+        var before = records.length;
+        cleanList.forEach(function (r) { records.push(r); });
+        if (!save()) {
+          records.length = before;
+          alert('存储满了，导入没有保存。请备份导出后清空旧记录再导入。');
+          render();
+          e.target.value = '';
+          return;
+        }
+        render();
+        alert('导入完成，新增 ' + cleanList.length + ' 条（重复的自动跳过）。');
       } catch (err) {
         alert('这个文件不对，请选之前导出的统计备份文件。');
       }
+      e.target.value = '';
+    };
+    reader.onerror = function () {
+      alert('文件读取失败，请重新选一次。');
       e.target.value = '';
     };
     reader.readAsText(file);
@@ -296,16 +443,28 @@
 
   function download(blob, name) {
     var a = document.createElement('a');
-    a.href = URL.createObjectURL(blob); a.download = name; a.click();
+    a.href = URL.createObjectURL(blob); a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
     setTimeout(function () { URL.revokeObjectURL(a.href); }, 2000);
   }
 
   // 一键生成表格图片（按当前筛选）
+  var TABLE_ROW_CAP = 60; // 每段最多60行：画布太高 iPhone 上会生成空白图
   function makeTableImage() {
     var s = TongjiParser.summarize(filtered());
-    var sections = [['按项目', s.byProject], ['按客户', s.byCustomer], ['按人', s.byPerson]];
+    var rawSections = [['按项目', s.byProject], ['按客户', s.byCustomer], ['按人', s.byPerson]];
+    var truncated = rawSections.some(function (x) { return x[1].length > TABLE_ROW_CAP; });
+    var sections = rawSections.map(function (x) {
+      var rows = x[1].slice(0, TABLE_ROW_CAP);
+      if (x[1].length > TABLE_ROW_CAP) {
+        rows = rows.concat([{ name: '…还有 ' + (x[1].length - TABLE_ROW_CAP) + ' 项，完整看导出文件', qty: '' }]);
+      }
+      return [x[0], rows];
+    });
     var rows = sections.reduce(function (n, x) { return n + x[1].length + 1; }, 0);
-    var W = 750, H = 190 + rows * 52 + 70;
+    var W = 750, H = 190 + rows * 52 + 70 + (truncated ? 40 : 0);
     var c = document.createElement('canvas'); c.width = W; c.height = H;
     var x = c.getContext('2d');
     x.fillStyle = '#fff'; x.fillRect(0, 0, W, H);
@@ -321,20 +480,52 @@
       x.font = '27px sans-serif';
       sec[1].forEach(function (r, i) {
         if (i % 2) { x.fillStyle = '#f7f7f7'; x.fillRect(40, y, W - 80, 52); }
-        x.fillStyle = '#1d1d1f'; x.fillText(r.name, 56, y + 36);
+        x.fillStyle = '#1d1d1f';
         var q = String(r.qty);
-        x.fillText(q, W - 56 - x.measureText(q).width, y + 36);
+        var qw = q ? x.measureText(q).width : 0;
+        var label = r.name + unitBreakdown(r);
+        label = TongjiUtil.fitText(label, W - 112 - qw - 16, function (t) {
+          return x.measureText(t).width;
+        });
+        x.fillText(label, 56, y + 36);
+        if (q) x.fillText(q, W - 56 - qw, y + 36);
         y += 52;
       });
     });
+    if (truncated) {
+      x.font = '24px sans-serif'; x.fillStyle = '#888';
+      x.fillText('图片只显示每段前 ' + TABLE_ROW_CAP + ' 项，完整数据请导出表格文件', 40, y + 36);
+    }
     return c;
   }
+  var lastImgUrl = null;
   function showTable() {
     if (!filtered().length) { alert('还没有记录，先粘贴订单识别。'); return; }
     var c = makeTableImage();
-    document.getElementById('tableImg').src = c.toDataURL('image/png');
-    c.toBlob(function (b) { lastBlob = b; }, 'image/png');
+    lastBlob = null; // 先清掉上一张，免得分享到旧图
+    var btnShare = document.getElementById('btnShareImg');
+    var btnSave = document.getElementById('btnSaveImg');
+    btnShare.disabled = true; btnSave.disabled = true;
+    btnShare.textContent = '生成中…';
     document.getElementById('imgModal').classList.remove('hidden');
+    function ready(blob) {
+      lastBlob = blob;
+      btnShare.disabled = false; btnSave.disabled = false;
+      btnShare.textContent = '分享转发';
+      if (lastImgUrl) URL.revokeObjectURL(lastImgUrl);
+      lastImgUrl = URL.createObjectURL(blob);
+      document.getElementById('tableImg').src = lastImgUrl;
+    }
+    if (c.toBlob) {
+      c.toBlob(function (b) {
+        if (b) ready(b);
+        else { btnShare.textContent = '生成失败，请重试'; }
+      }, 'image/png');
+    } else {
+      document.getElementById('tableImg').src = c.toDataURL('image/png');
+      btnShare.disabled = false; btnSave.disabled = false;
+      btnShare.textContent = '分享转发';
+    }
   }
   document.getElementById('btnTable').onclick = showTable;
   document.getElementById('btnTable2').onclick = showTable;
@@ -343,9 +534,10 @@
   };
   document.getElementById('btnSaveImg').onclick = function () {
     if (lastBlob) download(lastBlob, '统计表格-' + today() + '.png');
+    else alert('图片还在生成，稍等一下再保存。');
   };
   document.getElementById('btnShareImg').onclick = function () {
-    if (!lastBlob) return;
+    if (!lastBlob) { alert('图片还在生成，稍等一下再分享。'); return; }
     var file = new File([lastBlob], '统计表格.png', { type: 'image/png' });
     if (navigator.canShare && navigator.canShare({ files: [file] })) {
       navigator.share({ files: [file], title: '统计表格' }).catch(function () {});
@@ -362,4 +554,59 @@
   });
 
   render();
+})();
+
+/* ===== 傻瓜化:示例/粘贴自动识别滚动/清空确认撤销/断网提示 ===== */
+(function () {
+  var paste = document.getElementById('paste');
+  var undoBar = document.createElement('div'); undoBar.id = 'foolUndo';
+  undoBar.innerHTML = '<span>已清空输入</span><button type="button">撤销恢复</button>';
+  document.body.appendChild(undoBar);
+  var off = document.createElement('div'); off.id = 'foolOffline';
+  off.textContent = document.body.classList.contains('locked') ? '现在没网。激活要联网，连上网再激活。' : '现在没网。粘贴统计、生成表格都能继续用，记录存在手机里。';
+  document.body.appendChild(off);
+  function net() { off.textContent = document.body.classList.contains('locked') ? '现在没网。激活要联网，连上网再激活。' : '现在没网。粘贴统计、生成表格都能继续用，记录存在手机里。'; off.style.display = navigator.onLine ? 'none' : 'block'; }
+  window.addEventListener('offline', net); window.addEventListener('online', net); net();
+  var ex = document.getElementById('btnExample');
+  if (ex) ex.addEventListener('click', function () {
+    // 示例只填入输入框，不直接导入，免得示例数据混进真实统计
+    paste.value = '阿强\n21:21\n张小明 男 属龙 2000年1月1日 化太岁1份 接贵人四方\n\n小美\n21:30\n李小红 女 属兔 1999年5月2日 健康符2份';
+    document.getElementById('parseMsg').textContent =
+      '这是示例。点“识别统计”会真的加进记录，试完可以点“撤销上次导入”删掉。';
+    paste.focus();
+  });
+  if (paste) paste.addEventListener('paste', function () {
+    var wasEmpty = !paste.value.trim();
+    setTimeout(function () {
+      if (!paste.value.trim()) return;
+      // 输入框里已有内容时不自动导入，免得改一半/追加粘贴把前半批重复统计
+      if (!wasEmpty) {
+        document.getElementById('parseMsg').textContent =
+          '已粘贴。检查没问题后点“识别统计”。';
+        return;
+      }
+      document.getElementById('btnParse').click();
+      setTimeout(function () {
+        var tb = document.getElementById('btnTable');
+        if (tb) tb.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }, 500);
+    }, 300);
+  });
+  var saved = '', timer = null;
+  var clearBtn = document.getElementById('btnClearInput');
+  if (clearBtn) clearBtn.addEventListener('click', function (ev) {
+    if (!paste.value.trim()) return;
+    if (!confirm('确定清空输入框吗？\n已经统计好的记录不会删，只清输入框。')) {
+      ev.stopImmediatePropagation(); ev.preventDefault(); return;
+    }
+    saved = paste.value;
+    setTimeout(function () {
+      undoBar.style.display = 'flex';
+      clearTimeout(timer);
+      timer = setTimeout(function () { undoBar.style.display = 'none'; }, 10000);
+    }, 50);
+  }, true);
+  undoBar.querySelector('button').addEventListener('click', function () {
+    paste.value = saved; undoBar.style.display = 'none';
+  });
 })();

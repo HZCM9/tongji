@@ -5,19 +5,37 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="统计小程序">
+<meta name="theme-color" content="#07c160">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://8787-agrlzg5nosqgz2tfor644so2ka.instabox.tech https://8787-agrnbjsw6kqcyrgvoxcwrhju3m.instabox.tech; object-src 'none'; base-uri 'none'; form-action 'none'">
 <title>统计小程序</title>
 <link rel="stylesheet" href="styles.css">
 </head>
-<body>
+<body class="locked">
 <header class="topbar"><h1>统计小程序</h1><span id="saveState" class="save-state">记录已保存</span></header>
 
+<section id="lockCard" class="card lock-card">
+  <div class="lock-icon" aria-hidden="true">🔒</div>
+  <h2>简印理单</h2>
+  <p class="lock-sub">买简印 Pro Max（¥1399）就送简印理单。<br>输入 Pro Max 激活码，马上解锁。</p>
+  <input id="lockCode" class="lock-input" placeholder="输入激活码" aria-label="激活码"
+    autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go">
+  <button id="lockBtn" class="btn primary big block">激活解锁</button>
+  <p id="lockMsg" class="msg lock-msg"></p>
+  <a id="lockBuy" class="btn block lock-buy" href="https://hzcm9.github.io/jinzhi/">还没有？去买 Pro Max（付完自动发码）</a>
+  <button id="lockRecheck" class="btn block">我已升级/激活，重新确认</button>
+  <p class="msg">和简印打单共用一个激活码，最多绑 5 台设备。在简印里激活过 Pro Max 的设备，打开这里不用再输。</p>
+</section>
+<noscript><p style="text-align:center;padding:20px">请开启 JavaScript 后再打开。</p></noscript>
+
+<div class="foolSteps"><span class="on">1 粘贴订单</span>→<span>2 自动统计</span>→<span>3 生成表格图片</span></div>
 <main>
   <section id="tab-stats" class="tab active">
     <div class="card">
       <label class="label" for="paste">把微信群订单文字粘贴到这里</label>
-      <textarea id="paste" rows="8" placeholder="直接粘贴就可以，客户名会自动识别，不用手填。"></textarea>
+      <textarea id="paste" rows="8" placeholder="直接粘贴就可以，客户名会自动识别，不用手填。" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>
       <div class="row">
         <button id="btnParse" class="btn primary big">识别统计</button>
+        <button id="btnExample" class="btn">填个示例看看</button>
         <button id="btnClearInput" class="btn">清空输入</button>
       </div>
       <p id="parseMsg" class="msg"></p>
@@ -32,10 +50,10 @@
     <div class="card">
       <strong>手动补一条</strong>
       <div class="grid2">
-        <input id="mCustomer" placeholder="客户名">
-        <input id="mPerson" placeholder="姓名">
-        <input id="mProject" placeholder="项目，如化太岁">
-        <input id="mQty" type="number" inputmode="numeric" min="1" value="1" placeholder="数量">
+        <input id="mCustomer" placeholder="客户名" aria-label="客户名" autocomplete="off" autocapitalize="off" spellcheck="false">
+        <input id="mPerson" placeholder="姓名" aria-label="姓名" autocomplete="off" autocapitalize="off" spellcheck="false">
+        <input id="mProject" placeholder="项目，如化太岁" aria-label="项目" autocomplete="off" autocapitalize="off" spellcheck="false">
+        <input id="mQty" type="number" inputmode="numeric" min="1" max="99999" step="1" value="1" placeholder="数量" aria-label="数量">
       </div>
       <button id="btnManual" class="btn primary big block">添加这一条</button>
     </div>
@@ -61,14 +79,14 @@
   <section id="tab-detail" class="tab">
     <div class="card">
       <strong>明细</strong>
-      <input id="search" class="search" placeholder="搜姓名 / 客户 / 项目">
+      <input id="search" class="search" type="search" placeholder="搜姓名 / 客户 / 项目" aria-label="搜索" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search">
       <div class="row">
         <button class="btn filter-btn active" data-filter="all">全部</button>
         <button class="btn filter-btn" data-filter="today">今天</button>
         <button class="btn filter-btn" data-filter="yesterday">昨天</button>
       </div>
       <div class="row">
-        <input id="filterDate" type="date">
+        <input id="filterDate" type="date" aria-label="筛选日期">
         <button id="btnFilterDate" class="btn">看这一天</button>
       </div>
       <p id="detailNote" class="msg"></p>
@@ -106,6 +124,8 @@
 
 <script src="config.js"></script>
 <script src="parser.js"></script>
+<script src="util.js"></script>
+<script src="lock.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
