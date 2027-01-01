@@ -1,7 +1,13 @@
 (function () {
   'use strict';
   var KEY = 'tongji-records-v1';
+  var BATCH_KEY = 'tongji-batch-keys-v1';
   var records = load();
+  var batchKeys = loadBatchKeys();
+  function loadBatchKeys() {
+    try { return JSON.parse(localStorage.getItem(BATCH_KEY) || '[]'); } catch (e) { return []; }
+  }
+  function saveBatchKeys() { localStorage.setItem(BATCH_KEY, JSON.stringify(batchKeys.slice(-200))); }
   var lastBlob = null;
 
   function load() {
@@ -47,6 +53,17 @@
     if (!text) { msg.textContent = '先把微信订单文字粘贴进来。'; return; }
     var found = TongjiParser.parseOrders(text);
     if (!found.length) { msg.textContent = '没识别到订单，检查一下粘贴的内容。'; return; }
+    // 重复批次检测：正文相同（忽略昵称行和时间行）默认不重复统计
+    var fingerprint = TongjiParser.batchFingerprint(text);
+    if (batchKeys.indexOf(fingerprint) >= 0) {
+      if (!confirm('这批订单好像已经导入过了（正文相同）。\n确定是新单、要再导入一次吗？')) {
+        msg.textContent = '已取消，没有重复统计。';
+        return;
+      }
+    } else {
+      batchKeys.push(fingerprint);
+      saveBatchKeys();
+    }
     found.forEach(function (r) { r.date = today(); records.push(r); });
     save(); render();
     msg.textContent = '识别了 ' + found.length + ' 条，已保存。';
@@ -58,7 +75,7 @@
   document.getElementById('btnClearAll').onclick = function () {
     if (!records.length) return;
     if (!confirm('确定清空全部统计记录吗？清空后不能恢复。')) return;
-    records = []; save(); render();
+    records = []; batchKeys = []; saveBatchKeys(); save(); render();
   };
 
   function summaryText() {
