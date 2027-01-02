@@ -481,7 +481,7 @@
     var noise = [
       /姓名\s*[:：]?/g, /出生年月日\s*[:：]?/g, /出生日期\s*[:：]?/g, /年月日/g, /生日\s*[:：]?/g, /生辰\s*[:：]?/g, /时间\s*[:：]?\s*\d{1,2}[:：]\d{2}/g, /(?:属相|屬相)\s*[:：]?/g, /[属屬][鼠牛虎兔龙龍蛇马馬羊猴鸡雞狗猪豬]/g,
       /阿赞[^\s，,。＋+]{1,6}/g,
-      /阳历|阴历|农历/g, /男孩|女孩|小孩|夫妻|一对一/g,
+      /阳历|阴历|农历|新历|旧历/g, /男孩|女孩|小孩|夫妻|一对一/g,
       /星期[一二三四五六日天]|周[一二三四五六日天]/g, /\d+\s*岁/g,
       /(?:✖️|✖|×|✕|\*|x|X)\s*(?:\d+|[一二两三四五六七八九十]+)\s*(?:份|瓶|桶金|桶|方|个|单|张)?/g,
       /[子丑寅卯辰巳午未申酉戌亥]时|吉时|时辰/g,
@@ -576,7 +576,8 @@
         var groupShared = lineDate && !lineProj && curProjects.length > 0 &&
           curProjects[0].index < firstDate;
         // 姓名单独一行/姓名+性别行：开启新的一单，后续生日/项目行归入这一单
-        var lineNameOnly = /^[\u4e00-\u9fa5]{2,4}$/.test(line) || linePersonOnly ||
+        // 纯项目行（化太岁等2-4字）不是姓名行，不能当新单人名
+        var lineNameOnly = (/^[\u4e00-\u9fa5]{2,4}$/.test(line) && !lineProj) || linePersonOnly ||
           /^姓名\s*[:：]?\s*[\u4e00-\u9fa5]{2,4}/.test(line);
         // 生日行没带姓名（出生年月日：…/日期+属相+项目）：归入上一单，不单独报错
         var lineDateNoName = lineDate &&
@@ -596,8 +597,16 @@
         var nextLine = rawLines[idx + 1] || '';
         var nextIsPerson = hasDate(nextLine) &&
           findPersons(nextLine, scanProjects(nextLine)).length > 0;
+        // 编号多人列表后面跟共享项目/愿望行：前面多个人都没项目时单独成条，
+        // 由 parseOrders 分配给前面所有人（只有一个人时仍归入上一单）
+        var prevNoProj = entries.filter(function (e) {
+          return hasDate(e) && scanProjects(e).length === 0;
+        }).length;
+        var lineSharedAfter = lineProj && !lineDate && !lineCancelChange &&
+          prevNoProj >= 2 && !nextIsPerson;
         if (lineCancelChange && !lineDate) startNew = false; // 无生日的取消/改单行是对上一条说的
         else if (lineAllSame) startNew = true; // “都是化太岁”单独成条，分配给前面所有人
+        else if (lineSharedAfter) startNew = true;
         else if (lineNameOnly) startNew = true;
         else if (lineDateNoName && !couplePending) startNew = false;
         else if (lineDate && !couplePending && !groupShared) startNew = true;
@@ -617,7 +626,7 @@
     (projects || []).forEach(function (p) { mask(p.index, p.end); });
     var noise = [
       /姓名\s*[:：]?/g, /出生年月日\s*[:：]?/g, /出生日期\s*[:：]?/g, /年月日/g, /生日\s*[:：]?/g, /时间\s*[:：]?\s*\d{1,2}[:：]\d{2}/g, /(?:属相|屬相)\s*[:：]?/g, /[属屬][鼠牛虎兔龙龍蛇马馬羊猴鸡雞狗猪豬]/g,
-      /阿赞[^\s，,。＋+]{1,6}/g, /阳历|阴历|农历|男孩|女孩|小孩|夫妻|一对一/g,
+      /阿赞[^\s，,。＋+]{1,6}/g, /阳历|阴历|农历|新历|旧历|男孩|女孩|小孩|夫妻|一对一/g,
       /(?:✖️|✖|×|✕|\*|x|X)\s*(?:\d+|[一二两三四五六七八九十百]+)\s*(?:份|瓶|桶金|桶|方|个|单|张)?/g,
       /[子丑寅卯辰巳午未申酉戌亥]时|吉时|时辰/g,
       new RegExp('[' + ZODIAC + '龍馬雞豬]', 'g'), /[男女]/g,
@@ -664,6 +673,12 @@
       }
       var winStart = i > 0 ? dates[i - 1].end : Math.max(0, dt.index - 30);
       var winEnd = i + 1 < dates.length ? dates[i + 1].index : Math.min(entry.length, dt.end + 20);
+      // 属相只在生日所在行内找：共享项目/愿望行、多人列表不跨行串到别人属相
+      var lineStart = entry.lastIndexOf('\n', dt.index) + 1;
+      var lineEnd = entry.indexOf('\n', dt.end);
+      if (lineEnd < 0) lineEnd = entry.length;
+      winStart = Math.max(winStart, lineStart);
+      winEnd = Math.min(winEnd, lineEnd);
       var win = entry.slice(winStart, winEnd);
       // 取离生日最近的属相，多人同条时不串到别人身上
       var tokens = [], tm;
@@ -772,13 +787,28 @@
     validateEntry(entry, report);
     var persons = findPersons(entry, projects);
     if (!persons.length) persons = findNameNoDate(entry, projects);
+    // 同一条里同一人两个日期（生日+新历日期等）只算一个人，不翻倍
+    var seenPerson = Object.create(null);
+    persons = persons.filter(function (p) {
+      if (seenPerson[p.name]) return false;
+      seenPerson[p.name] = 1; return true;
+    });
+    // 人行尾（N根）：继承共享项目时数量按N根算
+    var rootQty = {};
+    persons.forEach(function (person, pi) {
+      var segEnd = pi + 1 < persons.length ? persons[pi + 1].index : entry.length;
+      var rm = entry.slice(person.index, segEnd).match(/[（(]\s*(\d+|[一二两三四五六七八九十]+)\s*根\s*[）)]/);
+      if (rm) { var n = cnNumber(rm[1]); if (n > 0) rootQty[person.name] = n; }
+    });
     function push(person, p) {
-      records.push({ customer: customer || '', person: person, project: p.project, qty: p.qty, unit: p.unit });
+      var q = rootQty[person] != null && p.qty === 1 ? rootQty[person] : p.qty;
+      var u = rootQty[person] != null && p.qty === 1 ? '根' : p.unit;
+      records.push({ customer: customer || '', person: person, project: p.project, qty: q, unit: u });
     }
     if (!projects.length) {
-      if (report && persons.length) report.unrecognized.push(entry.split('\n')[0] + '（没认出项目）');
+      // 没写项目：归「其他」照常统计，不逐条报没认出项目
       persons.forEach(function (person) {
-        records.push({ customer: customer || '', person: person.name, project: '待确认', qty: 1, unit: '份' });
+        push(person.name, { project: '其他', qty: 1, unit: '份' });
       });
       return;
     }
@@ -871,7 +901,7 @@
         if (report && hasDate(line)) report.unrecognized.push(line + '（没认出姓名）');
         return;
       }
-      if (!current && report) report.unrecognized.push(line + '（没认出项目）');
+      // 没项目段：归「其他」，不报没认出项目
       if (current && current.total) {
         persons.forEach(function (person) {
           totalPersons.push(person.name);
@@ -895,7 +925,7 @@
       persons.forEach(function (person) {
         records.push({
           customer: customer, person: person.name,
-          project: current ? current.project : '待确认', qty: qty, unit: unit
+          project: current ? current.project : '其他', qty: qty, unit: unit
         });
         if (current) current.persons.push({ name: person.name, qty: qty, unit: unit });
       });
@@ -988,21 +1018,28 @@
       if (parseGroupedMessage(msg, records, report)) return;
       var msgStart = records.length;
       splitEntries(msg.body, report).forEach(function (entry) {
-        // “都是化太岁/全部都是…”：前面所有人统一这个项目，不单独报没认出姓名
+        // “都是化太岁…”或编号列表后的共享项目/愿望行：前面所有人统一这个项目
         var allMatch = entry.trim().match(/^(?:都是|全部都是|全部|每人都是|个个都是|都)\s*(.+)$/);
-        if (allMatch && !hasDate(entry)) {
-          var allProjects = scanProjects(allMatch[1]);
+        var sharedAfter = !allMatch && !hasDate(entry) && scanProjects(entry).length > 0 &&
+          records.slice(msgStart).some(function (r) { return r.project === '其他'; });
+        if ((allMatch || sharedAfter) && !hasDate(entry)) {
+          var allProjects = scanProjects(allMatch ? allMatch[1] : entry);
           var prevPersons = [];
           records.slice(msgStart).forEach(function (r) {
-            if (r.person && r.person !== '合单' && prevPersons.indexOf(r.person) < 0) {
+            if (r.person && r.person !== '合单' && prevPersons.indexOf(r.person) < 0 &&
+                (allMatch || r.project === '其他')) {
               prevPersons.push(r.person);
             }
           });
           if (allProjects.length && prevPersons.length) {
-            // 这些人之前没认出项目记的“待确认”撤掉，换成统一项目
+            // 这些人之前没项目记的“其他/待确认”撤掉，换成共享项目（保留根数）
+            var rootKeep = {};
             for (var ri = records.length - 1; ri >= msgStart; ri--) {
-              if (records[ri].project === '待确认' &&
-                  prevPersons.indexOf(records[ri].person) >= 0) records.splice(ri, 1);
+              if ((records[ri].project === '其他' || records[ri].project === '待确认') &&
+                  prevPersons.indexOf(records[ri].person) >= 0) {
+                if (records[ri].unit === '根') rootKeep[records[ri].person] = records[ri].qty;
+                records.splice(ri, 1);
+              }
             }
             if (report) {
               report.unrecognized = report.unrecognized.filter(function (x) {
@@ -1018,8 +1055,10 @@
                   return r.person === person && r.project === p.project;
                 });
                 if (!already) {
+                  var useRoot = rootKeep[person] != null && p.qty === 1;
                   records.push({ customer: msg.customer || '', person: person,
-                    project: p.project, qty: p.qty, unit: p.unit });
+                    project: p.project, qty: useRoot ? rootKeep[person] : p.qty,
+                    unit: useRoot ? '根' : p.unit });
                 }
               });
             });
