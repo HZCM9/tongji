@@ -493,6 +493,72 @@
         }
         return false;
       }
+      // 共用后个人另加/说那份不要了（GPT48）：个人另加是本人一笔，
+      // 改写成普通姓名行只算一次，不拆成「王小明个/人另加」两个假人；
+      // 共用后说那份不要了，共用先保留并警告请核对，不多出1+1。
+      function lastSharedMark() {
+        for (var k = out.length - 1; k >= 0; k--) {
+          var ot = out[k].trim();
+          if (DATETIME_LINE.test(ot)) break;
+          var mk = ot.match(/^全家共用：(.+?)(\d+)(桶|份|根|个|盏|组|张|套)\|(.+)$/);
+          if (mk) return { project: mk[1], qty: mk[2], unit: mk[3],
+            names: mk[4].split('、') };
+        }
+        return null;
+      }
+      var BAD_NAME = /^(夫妻|全家|家庭|个人|大家|每人|各人|自己|本人|项目|客户|合单|不要|别|我|她|他)/;
+      function personalAddParse(seg) {
+        var NUM = '(\\d+|[一二两三四五六七八九十]+)';
+        var UNT = '(桶金|桶|份|根|个|盏|组|张|套)';
+        var hm = seg.match(new RegExp('^([\\u4e00-\\u9fa5]{2,4}?)(?:个人|单独|自己)?\\s*(?:另外加|另加|再加|外加|加)\\s*[:：]?\\s*(.+)$'));
+        if (!hm || BAD_NAME.test(hm[1]) ||
+            new RegExp('^(' + PROJ + ')$').test(hm[1])) return null;
+        var name = hm[1], tail = hm[2].trim();
+        var m1 = tail.match(new RegExp('^(?:(一对一|至尊)\\s*)?' + NUM +
+          '\\s*' + UNT + '\\s*(' + PROJ + ')?[。！!]?$'));
+        if (m1) {
+          var proj = m1[4] || null;
+          if (proj && m1[1] && proj.indexOf(m1[1]) !== 0) proj = m1[1] + proj;
+          return { name: name, project: proj, qty: cnNumber(m1[2]) || 0,
+            unit: /桶/.test(m1[3]) ? '桶' : m1[3] };
+        }
+        var m2 = tail.match(new RegExp('^(' + PROJ + ')\\s*(?:' + NUM +
+          '\\s*' + UNT + '?)?[。！!]?$'));
+        if (m2) return { name: name, project: m2[1],
+          qty: m2[2] ? (cnNumber(m2[2]) || 0) : 1,
+          unit: m2[3] ? (/桶/.test(m2[3]) ? '桶' : m2[3]) : null };
+        if (pureProjectCount(tail) >= 1) // 贵人消灾等多项目尾巴原样保留两项
+          return { name: name, raw: tail };
+        return null;
+      }
+      function shareCancelParse(seg) {
+        var m = seg.match(/^([\u4e00-\u9fa5]{2,4}?)(?:说|讲)?\s*[:：]?\s*(?:我|她|他|自己)?的?(?:那份|那一份|这份|这一份)?\s*(?:不要了|不要|不用了|不用|取消了|取消|不做了)[。！!]?$/);
+        if (m && !BAD_NAME.test(m[1]) &&
+            !new RegExp('^(' + PROJ + ')$').test(m[1]) &&
+            /(说|讲|那份|那一份|这份|这一份)/.test(seg)) return m[1];
+        if (/^(?:我|她|他)?的?(?:那份|那一份|这份|这一份)\s*(?:不要了|不要|不用了|取消了)[。！!]?$/.test(seg))
+          return '';
+        return null;
+      }
+      function emitPersonalAdd(pa) {
+        if (pa.raw) { out.push(pa.name + ' ' + pa.raw); return true; }
+        var proj = pa.project;
+        if (!proj) { // 省项目：继承前面共用的项目
+          var sm = lastSharedMark();
+          if (!sm) return false;
+          proj = sm.project;
+        }
+        out.push(pa.name + ' ' + proj + pa.qty + (pa.unit || ''));
+        return true;
+      }
+      function emitShareCancel(seg) {
+        var sm = lastSharedMark();
+        if (!sm) return false; // 没共用的是真取消，交给原逻辑
+        out.push('核对提醒|' + seg.replace(/[:：]/g, '')
+          .replace(/[。！!]+$/, '') + '，共用' +
+          sm.project + sm.qty + sm.unit + '先保留，请核对');
+        return true;
+      }
       var out = [], i = 0;
       while (i < keptLines.length) {
         var line = keptLines[i], t = line.trim();
@@ -579,6 +645,47 @@
           }
         }
 
+        // 共用后个人另加/说那份不要了（GPT48）：同行带共用段时把
+        // 个人/取消段挪到名单后结算，免得并进共用数量或整行被吞。
+        var pcSegs = t.split(/[，,、；;]/).map(function (x) { return x.trim(); })
+          .filter(Boolean);
+        var pcKinds = pcSegs.map(function (seg) {
+          if (personalAddParse(seg)) return 'add';
+          if (shareCancelParse(seg) != null) return 'cancel';
+          return null;
+        });
+        if (pcKinds.some(Boolean)) {
+          var pcRest = pcSegs.filter(function (seg, si) { return !pcKinds[si]; });
+          var pcSpecial = pcSegs.filter(function (seg, si) { return pcKinds[si]; });
+          if (!pcRest.length) {
+            var pcOutLen = out.length, pcHandled = 0, pcFailed = [];
+            pcSegs.forEach(function (seg, si) {
+              var ok = pcKinds[si] === 'add'
+                ? emitPersonalAdd(personalAddParse(seg))
+                : emitShareCancel(seg);
+              if (ok) pcHandled++;
+              else pcFailed.push({ seg: seg, kind: pcKinds[si] });
+            });
+            if (pcHandled && pcFailed.every(function (f) {
+              return f.kind === 'cancel';
+            })) {
+              pcFailed.forEach(function (f) {
+                out.push('核对提醒|' + f.seg.replace(/[:：]/g, '') +
+                  '，请核对要取消哪一份');
+              });
+              i++; continue;
+            }
+            out.length = pcOutLen; // 没处理成的不吞行，交给原逻辑
+          } else if (pcRest.length === 1 && /(共用|合用|共同)/.test(pcRest[0]) &&
+              new RegExp(PROJ).test(pcRest[0])) {
+            var pcFol = followingNames(i);
+            keptLines.splice(i, 1, pcRest[0]);
+            pcSpecial.forEach(function (seg, si) {
+              keptLines.splice(pcFol.next + si, 0, seg);
+            });
+            continue;
+          }
+        }
         // 人数变化：再加一个人只重算个人项（继承每人项目），共用项不变
         var addPerson = t.match(/^再加一个人\s*(.+)$/);
         if (addPerson && personNameOf(addPerson[1])) {
