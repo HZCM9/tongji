@@ -651,7 +651,7 @@
   var NAME_STOP_RE = /(项目|客户|姓名|名字|性别|生肖|属相|年龄|生日|出生|阳历|阴历|农历|阳生历|祈愿|愿望|身体|平安顺利|财运亨通|地址|电话|订单|统计|汇总|合计|其他|合单|全家|灯笼|挂灯|谢谢|麻烦|请问|多少钱)/;
   // 置信检查：姓名疑似项目词/愿望词时不硬认（认错比没认更伤），
   // 宁可没认出并提示核对。王健康这类姓名含项目字但整名不是项目词的照常认。
-  var SUSPICIOUS_NAME_RE = /^(健康|平安|财运|事业|学业|消灾|爱情|姻缘|贵人|化太岁|太岁|太岁保佑|太岁星君|健康符|消灾符|学业符|事业符|爱情符|补财库|开运门|踩小人|化凶星|象神|灯笼|全家|家人|孩子|老人|合单|其他|汇总|合计|总计|订单|客户|项目|愿望|身体|顺利|亨通|谢谢|麻烦|好的|收到|请问|多少钱|统计|数量|地址|电话|清水|返图|转单)$/;
+  var SUSPICIOUS_NAME_RE = /^(健康|平安|财运|事业|学业|消灾|爱情|姻缘|贵人|化太岁|太岁|太岁保佑|太岁星君|健康符|消灾符|学业符|事业符|爱情符|补财库|财库|金财库|桶金|开运门|踩小人|化凶星|象神|灯笼|全家|家人|孩子|老人|合单|其他|汇总|合计|总计|订单|客户|项目|愿望|身体|顺利|亨通|谢谢|麻烦|好的|收到|请问|多少钱|统计|数量|地址|电话|清水|返图|转单)$/;
   function isSuspiciousName(name) {
     if (!name) return true;
     if (SUSPICIOUS_NAME_RE.test(name)) return true;
@@ -1050,7 +1050,7 @@
       /[\u4e00-\u9fa5]{2,4}省[\u4e00-\u9fa5\d]{0,40}/g,
       /一定是|实际的|至尊版|皇恩寺|清水寺|平安顺遂|顺遂/g,
       /取消|暂缓|暫緩|先别做|先別做|先别打|先別打|先不做|先不要|暂停|暫停|不要了|不做了|不用了|不用做|作废|作廢|退单|退單|改单|改單|修改|更正|改成|改为|改為|换成|換成|每人|每位|一共|总共|合計|合计|1[3-9]\d{9}/g,
-      new RegExp(LEX_ALT, 'g'), /(?:贵人|貴人)|桶金/g
+      new RegExp(LEX_ALT, 'g'), /(?:贵人|貴人)|金财库|财库|財庫|桶金/g
     ];
     noise.forEach(function (r) {
       var mm, src = masked.join('');
@@ -1364,6 +1364,21 @@
   function validateEntry(entry, report) {
     if (!report) return;
     var first = warningName(entry);
+    // 多个人合在一条目里时，警告归日期所在的那个人，不全记第一个人名下
+    var segPersons = explicitNames(entry).concat(findPersons(entry, scanProjects(entry)));
+    segPersons.sort(function (a, b) { return a.index - b.index; });
+    segPersons = segPersons.filter(function (x, i) {
+      return !segPersons.slice(0, i).some(function (y) {
+        return y.name === x.name && Math.abs(y.index - x.index) < 8;
+      });
+    });
+    function personFor(pos) {
+      var chosen = null;
+      segPersons.forEach(function (x) { if (x.index <= pos) chosen = x; });
+      return chosen ? chosen.name : (segPersons[0] ? segPersons[0].name : first);
+    }
+    var zodiacChecks = [];
+    var allBirthDates = [];
     var sensText = entry;
     SENSITIVE_OK.forEach(function (ok) { sensText = sensText.split(ok).join(''); });
     SENSITIVE.forEach(function (w) {
@@ -1390,16 +1405,12 @@
       if (!lMon || lMon < 1 || lMon > 12 || !lDay || lDay < 1 || lDay > 30) {
         report.unrecognized.push(first + '（农历日期不对，请核对）');
       }
-      var lz = entry.match(/[属屬]([鼠牛虎兔龙龍蛇马馬羊猴鸡雞狗猪豬])/);
-      // 阴历+阳历双日期：阳历那条会核对，阴历不重复报（春节前后易误报）
-      var hasSolar = /(?:阳历|陽曆|阳生历|新历)[^\n]{0,12}\d{4}/.test(entry);
-      if (lz && !hasSolar) {
+      var lz = entry.match(/(?:属相|屬相|生肖)\s*[:：=]?\s*([鼠牛虎兔龙龍蛇马馬羊猴鸡雞狗猪豬])|[属屬]([鼠牛虎兔龙龍蛇马馬羊猴鸡雞狗猪豬])/);
+      if (lz) {
         var tradZ2 = { '龍':'龙','馬':'马','雞':'鸡','豬':'猪' };
-        var lzz = tradZ2[lz[1]] || lz[1];
-        var lexp = ZODIAC[((+lunarM[1] - 4) % 12 + 12) % 12];
-        if (lzz !== lexp) {
-          report.unrecognized.push(first + '（属相和生日对不上，请核对）');
-        }
+        var lzz = tradZ2[lz[1] || lz[2]] || (lz[1] || lz[2]);
+        zodiacChecks.push({ person: personFor(lunarM.index), z: lzz,
+          y: +lunarM[1], mo: lMon || 6 });
       }
     }
     var re = /(\d{4})年(\d{1,2})月(\d{1,2})[日号]?|(\d{2})年(\d{1,2})月(\d{1,2})[日号]|(\d{1,2})号\s*(\d{1,2})月\s*(\d{4})年|(\d{4})[-.\/](\d{1,2})[-.\/](\d{1,2})|(\d{4})\.(\d{2})(\d{2})/g;
@@ -1427,10 +1438,11 @@
         // 做单日期/祈福日期在未来不是生日错误，不误报
         if (dt.mo >= 1 && dt.mo <= 12 && dt.d >= 1 && dt.d <= dim && dt.y >= 1900 &&
             new Date(dt.y, dt.mo - 1, dt.d) > todayDt && !isBirthDate) return;
-        report.unrecognized.push(first + '（日期不对，请核对）');
+        report.unrecognized.push(personFor(dt.index) + '（日期不对，请核对）');
         return;
       }
       if (new Date(dt.y, dt.mo - 1, dt.d) > todayDt && !isBirthDate) return;
+      allBirthDates.push(dt);
       var winStart = i > 0 ? dates[i - 1].end : Math.max(0, dt.index - 30);
       var winEnd = i + 1 < dates.length ? dates[i + 1].index : Math.min(entry.length, dt.end + 20);
       // 属相只在生日所在行内找：共享项目/愿望行、多人列表不跨行串到别人属相；
@@ -1475,11 +1487,32 @@
       if (!tokens.length) return;
       tokens.sort(function (a, b) { return a.dist - b.dist; });
       var z = tradZ[tokens[0].z] || tokens[0].z;
-      var expected = ZODIAC[((dt.y - 4) % 12 + 12) % 12];
-      var prevYear = ZODIAC[((dt.y - 5) % 12 + 12) % 12];
-      // 年初生日属相可能按上一年算（春节前后），不误报
-      if (z !== expected && !(dt.mo <= 2 && z === prevYear)) {
-        report.unrecognized.push(first + '（属相和生日对不上，请核对）');
+      zodiacChecks.push({ person: personFor(dt.index), z: z, y: dt.y, mo: dt.mo });
+    });
+    // 阴历+阳历双日期是同一次出生：任一日期的年份属相和写的对上就不报；
+    // 年初生日属相可能按上一年算（春节前后），也不误报。都对不上才提醒，
+    // 且每人只提醒一次，名字归对人。
+    var zByPerson = Object.create(null);
+    zodiacChecks.forEach(function (c) {
+      (zByPerson[c.person] = zByPerson[c.person] || []).push(c);
+    });
+    Object.keys(zByPerson).forEach(function (person) {
+      var checks = zByPerson[person].slice();
+      var stated = checks[0].z;
+      // 双日期里阳历行离属相行远、没收到 token：同一人的其它生日日期
+      // 一并比对，任一对上就不报
+      allBirthDates.forEach(function (dt) {
+        if (personFor(dt.index) === person) {
+          checks.push({ person: person, z: stated, y: dt.y, mo: dt.mo });
+        }
+      });
+      var ok = checks.some(function (c) {
+        var expected = ZODIAC[((c.y - 4) % 12 + 12) % 12];
+        var prevYear = ZODIAC[((c.y - 5) % 12 + 12) % 12];
+        return stated === expected || (c.mo <= 2 && stated === prevYear);
+      });
+      if (!ok) {
+        report.unrecognized.push(person + '（属相和生日对不上，请核对）');
       }
     });
   }
@@ -2396,9 +2429,12 @@
     for (var oi = records.length - 1; oi >= 0; oi--) {
       if (records[oi].project === '其他') {
         // 同一人后面补了真项目（愿望行后空行化太岁）：不再误报没写项目
+        // 同一个人换个发送人/转发段重复出现、无项目那段不报：
+        // 他在别处有真项目（含多人共用记录里带他名字）就不算没写项目
         var hasReal = records.some(function (r) {
-          return r !== records[oi] && r.person === records[oi].person &&
-            (r.customer || '') === (records[oi].customer || '') &&
+          return r !== records[oi] &&
+            (r.person === records[oi].person ||
+             r.person.split('+').indexOf(records[oi].person) >= 0) &&
             r.project !== '其他' && r.project !== '待确认';
         });
         if (report && !hasReal) {
