@@ -1382,6 +1382,44 @@
     };
   }
 
+  // 整体汇总（表格图片/CSV 末尾用）：每项目总份数，与汇总页「按项目」同一口径
+  // （直接取 summarize().byProject，排序也一致）。补财库正常/普通一对一/至尊
+  // 本来就是三个项目名，天然分开；同一项目份和桶都有时 units 分开列，不混加。
+  function overallSummary(records) {
+    return summarize(records || []).byProject.map(function (r) {
+      var units = Object.keys(r.units).map(function (u) {
+        return { unit: u, qty: r.units[u] };
+      });
+      return {
+        project: r.name, qty: r.qty, count: r.count, units: units,
+        // 图片里直接显示的写法，如「12份 + 12桶」「18桶」
+        text: units.map(function (x) { return x.qty + x.unit; }).join(' + ')
+      };
+    });
+  }
+
+  // CSV 导出行：明细在前，末尾空一行接「整体汇总」区。
+  // 汇总区沿用明细的 项目/数量/单位 三列对齐；多单位项目一行一个单位，
+  // 最后加一行合计（与汇总页合计一致）。records 传当前筛选后的记录。
+  function csvExportRows(records) {
+    records = records || [];
+    var rows = [['日期', '客户', '姓名', '项目', '数量', '单位']].concat(
+      records.map(function (r) {
+        return [r.date || '', r.customer || '', r.person,
+          normalizeProject(r.project), r.qty, r.unit || '份'];
+      }));
+    rows.push([]);
+    rows.push(['整体汇总', '', '', '', '', '']);
+    overallSummary(records).forEach(function (r) {
+      r.units.forEach(function (x) {
+        rows.push(['', '', '', r.project, x.qty, x.unit]);
+      });
+    });
+    rows.push(['合计', '', '', '',
+      records.reduce(function (s, r) { return s + r.qty; }, 0), '']);
+    return rows;
+  }
+
   // 带未识别报告：records + 需要人工核对的行
   function parseWithReport(text) {
     var report = { unrecognized: [] };
@@ -1410,7 +1448,9 @@
 
   var api = {
     parseOrders: parseOrders, parseWithReport: parseWithReport,
-    summarize: summarize, personDetail: personDetail, cnNumber: cnNumber,
+    summarize: summarize, personDetail: personDetail,
+    overallSummary: overallSummary, csvExportRows: csvExportRows,
+    cnNumber: cnNumber,
     splitMessages: splitMessages, scanProjects: scanProjects,
     normalizeBatch: normalizeBatch, batchFingerprint: batchFingerprint,
     batchFingerprintLegacy: batchFingerprintLegacy,

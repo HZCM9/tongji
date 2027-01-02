@@ -459,9 +459,8 @@
     } else prompt('复制下面的汇总：', t);
   };
   document.getElementById('btnCsv').onclick = function () {
-    var rows = [['日期', '客户', '姓名', '项目', '数量', '单位']].concat(filtered().map(function (r) {
-      return [r.date || '', r.customer || '', r.person, r.project, r.qty, r.unit];
-    }));
+    // 明细 + 末尾整体汇总区（每项目总份数，与汇总页一致），按当前筛选
+    var rows = TongjiParser.csvExportRows(filtered());
     var csv = '\ufeff' + rows.map(function (r) {
       return r.map(TongjiUtil.csvCell).join(',');
     }).join('\r\n');
@@ -547,7 +546,12 @@
   var TABLE_ROW_CAP = 60; // 每段最多60行：画布太高 iPhone 上会生成空白图
   function makeTableImage() {
     var s = TongjiParser.summarize(filtered());
-    var rawSections = [['按项目', s.byProject], ['按客户', s.byCustomer], ['按人', s.byPerson]];
+    // 末尾整体汇总区：每项目总份数（补财库三类分开，份/桶分开写），与汇总页一致
+    var overall = TongjiParser.overallSummary(filtered()).map(function (r) {
+      return { name: r.project, qty: r.text };
+    });
+    var rawSections = [['按客户', s.byCustomer], ['按人', s.byPerson],
+      ['整体汇总（按项目）', overall]];
     var truncated = rawSections.some(function (x) { return x[1].length > TABLE_ROW_CAP; });
     var sections = rawSections.map(function (x) {
       var rows = x[1].slice(0, TABLE_ROW_CAP);
@@ -717,7 +721,7 @@
 
 /* 版本缓存刷新：查 version.json（不走缓存），有新版自动带版本号重载，防旧缓存没认姓名 */
 (function(){
-  var APP_VERSION = "3.29";
+  var APP_VERSION = "3.30";
   window.__TONGJI_VERSION__ = APP_VERSION;
   var el = document.getElementById('appVer'); if (el) el.textContent = 'v' + APP_VERSION;
   try {
