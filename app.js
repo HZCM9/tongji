@@ -339,6 +339,55 @@
     var m = document.getElementById('batchModal');
     if (m) m.classList.add('hidden');
   }
+  // 无品名自动询问（v3.68，C. 定）：粘贴后只要有没写品名的人就弹窗
+  // 问「没写品名算哪个？」，本批只有一个品名也要问；选项=本批已有
+  // 品名 + 手动写，选择只作用这一批，不存默认、不写死某个群。
+  var unnamedChoice = null; // {onChoose, onCancel}
+  function hideUnnamedModal() {
+    var m = document.getElementById('unnamedModal');
+    if (m) m.classList.add('hidden');
+    unnamedChoice = null;
+  }
+  function showUnnamedModal(info, onChoose, onCancel) {
+    unnamedChoice = { onChoose: onChoose, onCancel: onCancel };
+    document.getElementById('unnamedModalText').textContent =
+      '这批有 ' + info.count + ' 条没写品名（共 ' + info.qty +
+      '），算哪个品？选完才出汇总，只算这一批。';
+    var box = document.getElementById('unnamedOptions');
+    box.innerHTML = '';
+    info.projects.forEach(function (name) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'btn primary big block';
+      b.textContent = name;
+      b.onclick = function () {
+        var cb = unnamedChoice && unnamedChoice.onChoose;
+        hideUnnamedModal();
+        if (cb) cb(name);
+      };
+      box.appendChild(b);
+    });
+    document.getElementById('unnamedManual').value = '';
+    document.getElementById('unnamedModal').classList.remove('hidden');
+    document.getElementById('parseMsg').textContent =
+      '有没写品名的，先在弹窗里选算哪个品，选完才出汇总。';
+    var first = box.querySelector('button');
+    if (first && first.focus) first.focus();
+  }
+  var btnUnnamedManual = document.getElementById('btnUnnamedManual');
+  if (btnUnnamedManual) btnUnnamedManual.onclick = function () {
+    var v = document.getElementById('unnamedManual').value.trim();
+    if (!v) { alert('先写品名，或者点上面的品名。'); return; }
+    var cb = unnamedChoice && unnamedChoice.onChoose;
+    hideUnnamedModal();
+    if (cb) cb(v);
+  };
+  var btnUnnamedCancel = document.getElementById('btnUnnamedCancel');
+  if (btnUnnamedCancel) btnUnnamedCancel.onclick = function () {
+    var cb = unnamedChoice && unnamedChoice.onCancel;
+    hideUnnamedModal();
+    if (cb) cb();
+  };
   function showBatchModal() {
     var oldInfo = batchInfo(records);
     var newInfo = batchInfo(pendingBatch.found);
@@ -497,7 +546,7 @@
       '已取消，这批还没统计，文字还在框里，旧记录没动。想好了再点“识别统计”。';
   };
   document.getElementById('btnParse').onclick = function () {
-    if (parsing || pendingBatch) return;
+    if (parsing || pendingBatch || unnamedChoice) return;
     var text = document.getElementById('paste').value.trim();
     var msg = document.getElementById('parseMsg');
     if (!text) { msg.textContent = '先把微信订单文字粘贴进来。'; return; }
@@ -547,6 +596,22 @@
         msg.textContent = '没识别到订单，文字还在框里，检查一下粘贴的内容。';
         return;
       }
+      // 没写品名的不默默自动归类：先弹窗问，选完才继续出汇总（v3.68）
+      var unnamed = TongjiParser.unnamedProjectInfo
+        ? TongjiParser.unnamedProjectInfo(found) : { count: 0 };
+      if (unnamed.count > 0) {
+        showUnnamedModal(unnamed, function (chosen) {
+          result.records = TongjiParser.applyUnnamedProject(result.records, chosen);
+          proceedBatch();
+        }, function () {
+          msg.textContent = '已取消，这批还没统计，文字还在框里，旧记录没动。想好了再点“识别统计”。';
+        });
+        return;
+      }
+      proceedBatch();
+    }
+    function proceedBatch() {
+      var found = result.records;
       pendingBatch = {
         found: found, fingerprint: fingerprint, upgraded: upgradedRepaste,
         rawFingerprint: rawFingerprint, legacy: legacyFingerprint,
@@ -1132,7 +1197,7 @@
 
 /* 版本缓存刷新：查 version.json（不走缓存），有新版自动带版本号重载，防旧缓存没认姓名 */
 (function(){
-  var APP_VERSION = "3.67";
+  var APP_VERSION = "3.68";
   window.__TONGJI_VERSION__ = APP_VERSION;
   var el = document.getElementById('appVer'); if (el) el.textContent = 'v' + APP_VERSION;
   try {

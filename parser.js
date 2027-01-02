@@ -277,6 +277,50 @@
             '甲乙丙丁戊己庚辛壬癸'[onSiteSeq - 1] + '\n' +
             (allHealthCandle ? '健康蜡烛' + n + '根' : '现场单' + n + '单');
         });
+    // 拼音姓名段泛化（v3.68 合成训练）：中文名带拼音的各种写法都归一成
+    // 「中文名 日期」，拼音只是补充不是另一个人。整段多人重复出现时
+    // 每人都要认，不能只认第一个。只在紧贴中文名时剥拼音，纯英文名/
+    // 英文客户昵称不动。
+    var PINYIN = "[A-Za-z][A-Za-z'’.-]*(?:[ \\t]+[A-Za-z][A-Za-z'’.-]*){0,3}";
+    var DATE8 = "\\d{4}[\\/.\\-]\\d{1,2}[\\/.\\-]\\d{1,2}";
+    u = u
+      // 编号+中文名+拼音，日期在下一行：编号不是数量，先剥掉
+      .replace(new RegExp("^\\s*\\d+[.、)]\\s*(?=[\\u4e00-\\u9fa5]{2,4}[^\\n]*[A-Za-z][^\\n]*\\n[^\\n]*\\d{4})", 'gm'), '')
+      // 中文名（拼音）/中文名(拼音)
+      .replace(new RegExp("^([\\u4e00-\\u9fa5]{2,4})[ \\t]*[（(]" + PINYIN + "[）)]", 'gm'), '$1')
+      // 日期在前同行：日期 中文名 拼音
+      .replace(new RegExp("^(" + DATE8 + ")[ \\t]+([\\u4e00-\\u9fa5]{2,4})[ \\t]+" + PINYIN + "[ \\t]*$", 'gm'), '$2 $1')
+      // 拼音在前同行：拼音 中文名（日期同行或下一行）
+      .replace(new RegExp("^" + PINYIN + "[ \\t]+(?!" + PROJ + ")([\\u4e00-\\u9fa5]{2,4})(?=[ \\t,，、]*" + DATE8 + "|[ \\t]*\\n[ \\t]*" + DATE8 + "|[ \\t]*$)", 'gm'), '$1')
+      // 中文名 拼音 日期同行 / 中文名 拼音\n日期（连写/连字符/大小写都认）
+      .replace(new RegExp("^([\\u4e00-\\u9fa5]{2,4})[ \\t,，、]+" + PINYIN + "[ \\t,，、]+(" + DATE8 + ")", 'gm'), '$1 $2')
+      // 中文名 拼音 性别/生肖：拼音剥掉，性别生肖留给后面认
+      .replace(new RegExp("^([\\u4e00-\\u9fa5]{2,4})[ \\t]+" + PINYIN + "(?=[ \\t]+[男女](?:[ \\t\\n]|$)|[ \\t]+属[鼠牛虎兔龙蛇马羊猴鸡狗猪])", 'gm'), '$1');
+    // 姓名/拼音/日期分行配对（行扫描按顺序配，日期行夹在两人之间时
+    // 归前面没日期的人，不抢下一人）：中文名[拼音]\n日期、日期\n中文名
+    // [拼音]、中文名\n拼音\n日期、拼音\n中文名\n日期都归一「中文名 日期」
+    (function () {
+      var nameRe = new RegExp('^([\\u4e00-\\u9fa5]{2,4})(?:[ \\t]+' + PINYIN + ')?[ \\t]*$');
+      var pinRe = new RegExp('^' + PINYIN + '[ \\t]*$');
+      var dateRe = new RegExp('^(' + DATE8 + ')[ \\t]*$');
+      var lines = u.split('\n'), out = [];
+      for (var i = 0; i < lines.length; i++) {
+        var t = lines[i].trim(), m = t.match(nameRe);
+        var n1 = (lines[i + 1] || '').trim(), n2 = (lines[i + 2] || '').trim();
+        if (m && dateRe.test(n1)) { out.push(m[1] + ' ' + n1); i += 1; continue; }
+        if (m && pinRe.test(n1) && dateRe.test(n2)) {
+          out.push(m[1] + ' ' + n2); i += 2; continue;
+        }
+        if (pinRe.test(t) && nameRe.test(n1) && dateRe.test(n2)) {
+          out.push(n1.match(nameRe)[1] + ' ' + n2); i += 2; continue;
+        }
+        if (dateRe.test(t) && nameRe.test(n1)) {
+          out.push(n1.match(nameRe)[1] + ' ' + t); i += 1; continue;
+        }
+        out.push(lines[i]);
+      }
+      u = out.join('\n');
+    })();
     // 行级处理：出生时间去掉、倍数行并入上一行、生肖字姓名保护、问价闲聊丢弃
     var keptLines = [];
     u.split('\n').forEach(function (line) {
@@ -2323,7 +2367,7 @@
   // 指纹带版本号：升级后同一批重粘指纹不同，防叠加自动放行用新版重算，
   // 不再被旧版指纹挡住留旧汇总；同版本内重复粘仍挡。旧版无版本指纹
   // 等于 batchFingerprintRaw，app 靠它认出「旧版算过、这次是重算」。
-  var PARSER_VERSION = '3.67';
+  var PARSER_VERSION = '3.68';
   function batchFingerprintRaw(text) { return fingerprintOf(normalizeBatch(text)); }
   function batchFingerprint(text) {
     return PARSER_VERSION + '|' + batchFingerprintRaw(text);
@@ -3940,10 +3984,15 @@
       var rec = records[i];
       if (!rec || (rec.project !== '其他' && rec.project !== '待确认') ||
           !rec.person || rec.person === '合单') continue;
+      // 同一个人别处有真项目：只有同客户（或客户未知）才算重复出现
+      // 删掉；不同客户帮同一人下单分别算（C. 口径），无品名段照样
+      // 补项目计数，不能因为同名在别的客户处出现过就整段吞掉（v3.68：
+      // 最后一段拼音姓名6人只算1人就是这么丢的）
       var hasReal = realEntries.some(function (entry) {
         var r = entry.rec;
-        return r.person === rec.person ||
-          String(r.person).split('+').indexOf(rec.person) >= 0;
+        if (!(r.person === rec.person ||
+          String(r.person).split('+').indexOf(rec.person) >= 0)) return false;
+        return !r.customer || !rec.customer || r.customer === rec.customer;
       });
       if (hasReal) { records.splice(i, 1); continue; }
       if (rec.wishOnly) continue; // 只有祝愿的人不推测补项目
@@ -3957,10 +4006,15 @@
         }
       });
       var filled = [];
+      // 同一条无品名单展开成多项时共用一个 inferredGroup，弹窗选定
+      // 品名后按组收成一条，不会一个人被算两遍（v3.68）
+      resolveInferredProjects._seq = (resolveInferredProjects._seq || 0) + 1;
+      var groupId = 'g' + resolveInferredProjects._seq;
       function inferredRec(project, unit) {
         var c = {}; for (var k2 in rec) c[k2] = rec[k2];
         delete c.id; delete c.wishOnly;
         c.project = project; c.qty = 1; c.unit = unit; c.inferred = true;
+        c.inferredGroup = groupId;
         return c;
       }
       if (best) {
@@ -3979,7 +4033,7 @@
       if (filled.length) {
         records.splice.apply(records, [i, 1].concat(filled));
       } else {
-        rec.inferred = true; // 整批没项目可推，保留其他（推测），不报没写项目
+        rec.inferred = true; rec.inferredGroup = groupId; // 整批没项目可推，保留其他（推测）
       }
     }
     return records;
@@ -4651,6 +4705,49 @@
     return project;
   }
 
+  // 无品名延续单检测（v3.68，C. 定）：有人名数量但没写品名、靠上下文
+  // 推测归类的记录（inferred）不能默默自动归类，粘贴后必须弹窗问
+  // 「没写品名算哪个？」——本批只有一个品名也要问。返回无品名条数/
+  // 数量和本批已出现的品名选项（按出现顺序，健康法蜡已归一健康蜡烛）。
+  function unnamedProjectInfo(records) {
+    var projects = [], seen = Object.create(null);
+    var count = 0, qty = 0, groups = Object.create(null);
+    (records || []).forEach(function (r) {
+      if (!r || !(r.qty > 0)) return;
+      if (r.inferred) {
+        var g = r.inferredGroup || ((r.customer || '') + '|' + r.person);
+        if (!groups[g]) { groups[g] = 1; count += 1; qty += r.qty; }
+        return;
+      }
+      var p = normalizeProject(r.project);
+      if (!p || p === '其他' || p === '待确认') return;
+      if (!seen[p]) { seen[p] = 1; projects.push(p); }
+    });
+    return { count: count, qty: qty, projects: projects };
+  }
+
+  // 弹窗选定后把本批无品名单统一归到所选品名（只作用这一批，不存
+  // 默认）：同一条展开的多项收成一条（数量取该条原数量），去掉推测
+  // 标记；手动写的品名同样走归一（健康法蜡=健康蜡烛）。
+  function applyUnnamedProject(records, project) {
+    var chosen = normalizeProject(String(project || '').trim()
+      .replace(/健康法蜡/g, '健康蜡烛'));
+    if (!chosen) return records;
+    var out = [], doneGroups = Object.create(null);
+    (records || []).forEach(function (r) {
+      if (!r || !r.inferred) { out.push(r); return; }
+      var g = r.inferredGroup || ((r.customer || '') + '|' + r.person);
+      if (doneGroups[g]) return; // 同一条展开的其余项丢弃，不翻倍
+      doneGroups[g] = 1;
+      var c = {}; for (var k in r) c[k] = r[k];
+      delete c.inferred; delete c.inferredGroup;
+      c.project = chosen;
+      if (/蜡烛|法蜡/.test(chosen) && (c.unit || '份') === '份') c.unit = '根';
+      out.push(c);
+    });
+    return out;
+  }
+
   // 健康简称上下文归类（谨慎）：按客户看，同客户只有一种健康产品
   // （健康桶/健康符/健康卷）时裸「健康」并入那一种；多种并存或没有时
   // 保留「健康」不硬猜。健康桶本身是独立产品，不改名成卷/符。
@@ -4854,7 +4951,10 @@
     batchFingerprintLegacy: batchFingerprintLegacy,
     dedupeDoubledText: dedupeDoubledText, splitChunks: splitChunks,
     dedupeForwardedMessages: dedupeForwardedMessages,
-    resolveInferredProjects: resolveInferredProjects
+    resolveInferredProjects: resolveInferredProjects,
+    unnamedProjectInfo: unnamedProjectInfo,
+    applyUnnamedProject: applyUnnamedProject,
+    normalizeProject: normalizeProject
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.TongjiParser = api;

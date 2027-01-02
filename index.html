@@ -7,13 +7,13 @@
 <meta name="apple-mobile-web-app-title" content="简印理单">
 <meta name="theme-color" content="#07c160">
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
-<meta name="app-version" content="3.67">
+<meta name="app-version" content="3.68">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://8787-agrlzg5nosqgz2tfor644so2ka.instabox.tech https://8787-agrnbjsw6kqcyrgvoxcwrhju3m.instabox.tech; object-src 'none'; base-uri 'none'; form-action 'none'">
 <title>简印理单</title>
-<link rel="stylesheet" href="styles.css?v=3.67">
+<link rel="stylesheet" href="styles.css?v=3.68">
 </head>
 <body class="locked">
-<header class="topbar"><h1>简印理单 <small id="appVer" style="font-size:13px;opacity:.6">v3.67</small></h1><span id="saveState" class="save-state">记录已保存</span></header>
+<header class="topbar"><h1>简印理单 <small id="appVer" style="font-size:13px;opacity:.6">v3.68</small></h1><span id="saveState" class="save-state">记录已保存</span></header>
 
 <section id="lockCard" class="card lock-card">
   <div class="lock-icon" aria-hidden="true">🔒</div>
@@ -129,6 +129,17 @@
   </div>
 </div>
 
+<div id="unnamedModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="unnamedModalTitle">
+  <div class="modal-box">
+    <strong id="unnamedModalTitle" style="font-size:19px">没写品名算哪个？</strong>
+    <p id="unnamedModalText" class="msg" style="font-size:16px;line-height:1.6;color:#333;white-space:pre-line"></p>
+    <div id="unnamedOptions"></div>
+    <input id="unnamedManual" placeholder="手动写品名，如健康蜡烛" aria-label="手动写品名" autocomplete="off" autocapitalize="off" spellcheck="false" style="width:100%;border:1px solid #ddd;border-radius:10px;padding:12px;font-size:16px;margin-top:12px">
+    <button id="btnUnnamedManual" class="btn big block">就用手动写的这个</button>
+    <button id="btnUnnamedCancel" class="btn block">取消，先不统计</button>
+  </div>
+</div>
+
 <div id="manualModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="manualModalTitle">
   <div class="modal-box">
     <strong id="manualModalTitle" style="font-size:19px">手动写一条</strong>
@@ -156,11 +167,11 @@
   </div>
 </div>
 
-<script src="config.js?v=3.67"></script>
-<script src="parser.js?v=3.67"></script>
-<script src="util.js?v=3.67"></script>
-<script src="lock.js?v=3.67"></script>
-<script src="meow.js?v=3.67"></script>
-<script src="app.js?v=3.67"></script>
+<script src="config.js?v=3.68"></script>
+<script src="parser.js?v=3.68"></script>
+<script src="util.js?v=3.68"></script>
+<script src="lock.js?v=3.68"></script>
+<script src="meow.js?v=3.68"></script>
+<script src="app.js?v=3.68"></script>
 </body>
 </html>
