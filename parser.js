@@ -82,7 +82,7 @@
     ['普通一对一补财库','普通一对一补财库','份'], ['普通一對一補財庫','普通一对一补财库','份'],
     ['一对一补财库','普通一对一补财库','份'], ['一對一補財庫','普通一对一补财库','份'],
     ['至尊补财库','至尊补财库','份'], ['至尊補財庫','至尊补财库','份'],
-    ['清水寺健康符','清水寺健康符','份'],
+    ['清水寺健康符','健康符','份'],
     ['清水寺捐香油','清水寺捐香油','瓶'], ['捐香油','捐香油','瓶'], ['香油','香油','瓶'],
     ['皇恩寺捐大米','捐大米','袋'], ['捐大米','捐大米','袋'],
     ['象神学业蜡烛','象神学业蜡烛','根'], ['象神学业法蜡','象神学业蜡烛','根'],
@@ -91,8 +91,8 @@
     ['化煞消灾符','化煞消灾','份'], ['化煞消灾','化煞消灾','份'],
     ['消灾桶','消灾桶','桶'], ['消災桶','消灾桶','桶'],
     ['斩小人','踩小人','份'], ['斬小人','踩小人','份'],
-    ['全家福挂灯笼','全家福挂灯笼','份'], ['全家福掛燈籠','全家福挂灯笼','份'],
-    ['全家灯笼','全家灯笼','份'], ['全家燈籠','全家灯笼','份'],
+    ['全家福挂灯笼','挂灯笼','份'], ['全家福掛燈籠','挂灯笼','份'],
+    ['全家灯笼','挂灯笼','份'], ['全家燈籠','挂灯笼','份'],
     ['爱情符','爱情符','份'], ['愛情符','爱情符','份'], ['爱情','爱情','份'], ['愛情','爱情','份'],
     ['象神','象神','份'],
     ['加强学业符','加强学业符','份'], ['加強學業符','加强学业符','份'],
@@ -122,7 +122,8 @@
     ['开财门','开财门','份'], ['開財門','开财门','份'],
     ['神符','神符','份'], ['请健康','健康','份'], ['請健康','健康','份'],
     ['健康','健康','份'], ['消灾','消灾符','份'], ['消災','消灾符','份'],
-    ['学业','学业','份'], ['學業','学业','份'],
+    ['学业桶','学业桶','桶'], ['學業桶','学业桶','桶'],
+    ['学业','学业符','份'], ['學業','学业符','份'],
     ['平安','平安','份'], ['财运','财运','份'], ['財運','财运','份'],
     ['事业','事业','份'], ['事業','事业','份'],
     ['姻缘','姻缘','份'], ['姻緣','姻缘','份'], ['求子','求子','份'],
@@ -135,7 +136,7 @@
     ['财神法蜡','法蜡','份'], ['财神蜡烛','蜡烛','份'], ['生金蜡烛','蜡烛','份'], ['蜡烛','蜡烛','份'],
     ['大号金身','大金身','份'], ['大金身','大金身','份'], ['金身','金身','份'],
     ['财神金纸','财神金纸','份'], ['普通金纸','普通金纸','份'], ['小财神','小财神','份'],
-    ['金纸','金纸','份'], ['元宝','元宝','份'], ['灯笼','灯笼','份'],
+    ['金纸','金纸','份'], ['元宝','元宝','份'], ['灯笼','挂灯笼','份'], ['燈籠','挂灯笼','份'],
     ['88厘米头香','88厘米头香','个'], ['至尊大头香','头香','份'], ['至尊版头香','头香','份'], ['头香','头香','份'], ['頭香','头香','份'],
     ['财神香','财神香','份'], ['財神香','财神香','份'],
     ['铺财路','铺财路','份'], ['鋪財路','铺财路','份'],
@@ -184,7 +185,14 @@
       .replace(/太岁(?:保佑|星君|爷|公)|太歲(?:保佑|星君|爺|公)/g, blank)
       .replace(/(?:接|成交|签|开出|下|成)[ \t]*单/g, blank)
       .replace(/张[ \t]*(?:照片|银行卡|证件|身份证)/g, blank)
-      .replace(/(?:一家人|全家|家人)[ \t]*(?:平安|健康(?!蜡烛|法蜡|符|桶|卷)|幸福)/g, blank)
+      // 愿望里的健康/平安不计：全家平安健康、家人健康平安、健康快乐、
+      // 身体健康、祝全家健康。复合项目（健康蜡烛/法蜡/符/桶/卷）保留不遮。
+      .replace(/(?:一家人|全家|家人|大家)[ \t]*(?:平安|健康|幸福|快乐|顺遂|顺利|安康)+(?!蜡烛|法蜡|符|桶|卷|灯笼)/g, blank)
+      .replace(/(?:身体|平安|家人|全家|大家|祝愿|祝福|祈愿|愿望|希望|诚心)[^\n，。；;+＋]{0,4}?健康(?![蜡法符桶卷])/g, blank)
+      .replace(/健康(?:快乐|幸福|平安|长寿|安康|顺利|顺遂|如意|美满)/g, blank)
+      .replace(/平安(?:健康|快乐|顺遂|顺利|喜乐|幸福)/g, blank)
+      .replace(/学业(?:进步|顺利|有成|成功|提升)|學業(?:進步|順利|有成|成功|提升)/g, blank)
+      .replace(/贵人(?:相助|相帮|扶持)/g, blank)
       .replace(/(?:愿|遇|有|来)[ \t]*(?:一|两|几)[ \t]*(?:个|位)[ \t]*(?:贵人|貴人)/g, blank)
       // 标签愿望行整行不是项目：祈愿事业顺遂、贵人相助、平安健康（愿望多行同理）
       // 行里带强项目名+数量的除外（祈愿化太岁3份仍是订单）
@@ -369,6 +377,21 @@
       var pn = cnNumber(m[1]);
       add((pn != null ? pn : m[1]) + '神符', cnNumber(m[2]), '份', m.index, m[0].length);
     }
+    // 复合蜡烛不拆碎：清水寺健康7天7夜大蜡烛/健康大蜡烛/象神学业小号蜡烛
+    // 都是一个项目，不拆成健康+蜡烛、学业+蜡烛
+    re = /(?:清水寺|皇恩寺)?[ \t]*健康[ \t]*(?:\d+[ \t]*天[ \t]*\d*[ \t]*夜?)?[ \t]*(?:大号|中号|小号|大|中|小)?[ \t]*蜡烛/g;
+    while ((m = re.exec(text))) add('健康蜡烛', 1, '根', m.index, m[0].length);
+    re = /象神[ \t]*学业[ \t]*(?:大号|中号|小号|大|中|小)?[ \t]*(?:蜡烛|法蜡)/g;
+    while ((m = re.exec(text))) add('象神学业蜡烛', 1, '根', m.index, m[0].length);
+    re = /(?:清水寺|皇恩寺)?[ \t]*健康[ \t]*(?:大号|中号|小号|大|中|小)?[ \t]*法蜡/g;
+    while ((m = re.exec(text))) add('健康法蜡', 1, '根', m.index, m[0].length);
+    // 项目（N桶金/份）：补财库（1桶金）只算1桶，不再裸项目1份+1桶双算
+    re = new RegExp('(' + LEX_ALT + ')[ \t]*[（(][ \t]*(' + NUM + ')[ \t]*(桶金|桶|份|根|组|支|瓶)[ \t]*[）)]', 'g');
+    while ((m = re.exec(text))) {
+      var infoParen = lexInfo(m[1]);
+      add(infoParen[1], cnNumber(m[2]) * baseQty(infoParen),
+        m[3].indexOf('桶') === 0 ? '桶' : m[3], m.index, m[0].length);
+    }
     // 双份/双倍=2份（简印打单 product_qty_text）：化太岁双份、双份消灾符
     re = new RegExp('(' + LEX_ALT + ')[ \t]*[，,、]?[ \t]*(?:双份|双倍|雙份|雙倍)', 'g');
     while ((m = re.exec(text))) {
@@ -418,6 +441,9 @@
       if (new RegExp('(' + LEX_ALT + ')$').test(beforeTxt)) continue;
       // 日期陷阱：7月19日健康符 的 19日 是生日不是19份（简印打单勿误判生日）
       if ((m[2] === '日' || m[2] === '天') && /月[ \t]*$/.test(beforeTxt)) continue;
+      // 生日陷阱：1990.1.2 马 化太岁 的 2马 是生日+属相，不是2份
+      if (/^\d+$/.test(m[1]) && /[鼠牛虎兔龙龍蛇马馬羊猴鸡雞狗猪豬]/.test(m[2]) &&
+          /[\d.年月日号岁][ \t]*$/.test(text.slice(Math.max(0, m.index - 14), m.index))) continue;
       if (!weakUnitOk(m[2], m[3])) continue;
       var info1 = lexInfo(m[3]);
       add(info1[1], cnNumber(m[1])*baseQty(info1), unitOf(m[2], info1[2]), m.index, m[0].length);
@@ -448,6 +474,9 @@
     while ((m = re.exec(text))) {
       var beforeZ = text.slice(Math.max(0, m.index - 2), m.index);
       if (/[属屬]$/.test(beforeZ)) continue;
+      // 生日陷阱：1990.1.2 马 化太岁 的 2 是生日日子，不是2份
+      var beforeDateZ = text.slice(Math.max(0, m.index - 14), m.index);
+      if (/^\d+$/.test(m[1]) && /[\d.年月日号岁][ \t]*$/.test(beforeDateZ)) continue;
       var infoZ = lexInfo(m[2]);
       add(infoZ[1], cnNumber(m[1])*baseQty(infoZ), infoZ[2], m.index, m[0].length);
     }
@@ -1235,11 +1264,16 @@
            hasDate(nextNextLine) && scanProjects(nextNextLine).length === 0);
         // 编号多人列表后面跟共享项目/愿望行：前面多个人都没项目时单独成条，
         // 由 parseOrders 分配给前面所有人（只有一个人时仍归入上一单）
+        var sharedContext = /修改一下|这单修改/.test(rawLines[0] || '') ||
+          /捐大米|捐香油|全家|每人/.test(line);
         var prevNoProj = entries.filter(function (e) {
-          return hasDate(e) && scanProjects(e).length === 0;
+          return hasDate(e) && scanProjects(e).length === 0 &&
+            (sharedContext ||
+             /^\s*(?:\d+\s*[、.)）:]|[①-⑳❶-❿➀-➉]|\d\uFE0F?\u20E3)/.test(e));
         }).length;
         var lineSharedAfter = lineProj && !lineDate && !lineCancelChange &&
-          prevNoProj >= 2 && !nextIsPerson;
+          prevNoProj >= 2 && !nextIsPerson &&
+          !/(?:^|\n)\s*(?:姓名|名字)\s*[:：=]/.test(cur);
         if (/删.*重复|重复.*删/.test(line)) startNew = true;
         else if (lineAttrOnly) startNew = false; // 性别/生肖/时间行归上一人
         else if (lineCancelChange && !lineDate) startNew = false; // 无生日的取消/改单行是对上一条说的
@@ -2200,6 +2234,36 @@
           entryHistory.push({ start: entryStart, end: records.length });
           return;
         }
+        // 全家项目在名单后面：以上一家9口点大蜡烛/全家挂灯笼/全家点健康蜡烛
+        // 分给本条消息前面所有人每人一份，不生成“以上一家/夜大”假人
+        var familyProjects = scanProjects(entry);
+        if (familyProjects.length && !explicitNames(entry).length &&
+            /^(?:以上)?(?:一家\d*口|全家|一家)[，,、:：\s]/.test(entry.trim()) ||
+            (familyProjects.length && !explicitNames(entry).length &&
+             /^全家(?:挂灯笼|健康蜡烛|点|祈愿)/.test(entry.trim()))) {
+          var familyPersons = [];
+          records.slice(msgStart).forEach(function (r) {
+            if (r.person && r.person !== '合单' && r.person.indexOf('+') < 0 &&
+                familyPersons.indexOf(r.person) < 0) familyPersons.push(r.person);
+          });
+          if (familyPersons.length) {
+            familyProjects.forEach(function (fp) {
+              familyPersons.forEach(function (person) {
+                var alreadyF = records.some(function (r) {
+                  return r.customer === (msg.customer || '') && r.person === person &&
+                    r.project === fp.project;
+                });
+                if (!alreadyF) {
+                  records.push({ customer: msg.customer || '', person: person,
+                    project: fp.project, qty: fp.qty,
+                    unit: /蜡烛|法蜡/.test(fp.project) && fp.unit === '份' ? '根' : fp.unit });
+                }
+              });
+            });
+            entryHistory.push({ start: entryStart, end: records.length });
+            return;
+          }
+        }
         // 纯项目条（消灾符/学业符/化凶星/补财库9桶金…单独成条）：
         // 归同客户最近一个人；前面还没有人就排队等下一个人，不生成无名条
         var pureProjects = pureProjectsOf(entry);
@@ -2306,6 +2370,26 @@
     // 健康简称上下文归类（谨慎）：同客户只有一种健康产品时，裸「健康」并入它
     // （健康+健康桶=健康桶，健康+健康符=健康符，健康+健康卷=健康卷）；
     // 多种并存或一种都没有时保留「健康」不硬猜，健康桶本身不改名
+    // 共用项目只算一次：头香9组名单每人被算9组时合并成一笔共用；
+    // 名单后面没项目的人并入共用记录姓名，不报没写项目
+    for (var si = records.length - 1; si > 0; si--) {
+      var curR = records[si], prevR = records[si - 1];
+      if (curR.project === '其他' && prevR.qty > 1 && prevR.unit === '组' &&
+          (curR.customer || '') === (prevR.customer || '') &&
+          prevR.person.split('+').indexOf(curR.person) < 0) {
+        prevR.person += '+' + curR.person;
+        records.splice(si, 1);
+      } else if (curR.qty > 1 && curR.unit === '组' &&
+          prevR.project === curR.project && prevR.unit === curR.unit &&
+          prevR.qty === curR.qty &&
+          (curR.customer || '') === (prevR.customer || '') &&
+          prevR.person !== curR.person) {
+        curR.person.split('+').forEach(function (nm) {
+          if (prevR.person.split('+').indexOf(nm) < 0) prevR.person += '+' + nm;
+        });
+        records.splice(si, 1);
+      }
+    }
     normalizeHealthInPlace(records);
     // 无项目的人不生成「其他」污染汇总：尽量归项目都试过了还剩的，
     // 不统计并明确提醒核对（宁可提醒，不乱认）
@@ -2344,6 +2428,9 @@
     if (project === '一对一') return '普通一对一补财库';
     if (project === '消灾' || project === '消災') return '消灾符';
     if (project === '太岁' || project === '太歲') return '化太岁';
+    if (project === '清水寺健康符') return '健康符';
+    if (project === '全家福挂灯笼' || project === '全家灯笼' || project === '灯笼') return '挂灯笼';
+    if (project === '学业' || project === '學業') return '学业符';
     return project;
   }
 
@@ -2375,6 +2462,7 @@
     return normalizeHealthInPlace((records || []).map(function (r) {
       var c = {}; for (var k in r) c[k] = r[k];
       c.project = normalizeProject(c.project);
+      if (/蜡烛|法蜡/.test(c.project) && (c.unit || '份') === '份') c.unit = '根';
       return c;
     })).filter(function (r) { return r.project !== '其他'; });
   }

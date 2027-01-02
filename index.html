@@ -7,13 +7,13 @@
 <meta name="apple-mobile-web-app-title" content="简印理单">
 <meta name="theme-color" content="#07c160">
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
-<meta name="app-version" content="3.38">
+<meta name="app-version" content="3.39">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://8787-agrlzg5nosqgz2tfor644so2ka.instabox.tech https://8787-agrnbjsw6kqcyrgvoxcwrhju3m.instabox.tech; object-src 'none'; base-uri 'none'; form-action 'none'">
 <title>简印理单</title>
-<link rel="stylesheet" href="styles.css?v=3.38">
+<link rel="stylesheet" href="styles.css?v=3.39">
 </head>
 <body class="locked">
-<header class="topbar"><h1>简印理单 <small id="appVer" style="font-size:13px;opacity:.6">v3.38</small></h1><span id="saveState" class="save-state">记录已保存</span></header>
+<header class="topbar"><h1>简印理单 <small id="appVer" style="font-size:13px;opacity:.6">v3.39</small></h1><span id="saveState" class="save-state">记录已保存</span></header>
 
 <section id="lockCard" class="card lock-card">
   <div class="lock-icon" aria-hidden="true">🔒</div>
@@ -76,6 +76,17 @@
       </div>
       <button id="btnClearAll" class="btn danger block">清空全部记录</button>
     </div>
+
+    <div class="card">
+      <strong>喵喵机打印</strong>
+      <p id="meowMsg" class="msg">安卓 Chrome 可蓝牙直连；iPhone 先保存图片，再用喵喵机 App 打印。</p>
+      <button id="btnMeowConnect" class="btn primary big block">连接喵喵机（自动重连）</button>
+      <div class="row">
+        <button id="btnMeowSummary" class="btn">打印汇总</button>
+        <button id="btnMeowDetail" class="btn">打印明细</button>
+      </div>
+      <button id="btnMeowSave" class="btn block">保存喵喵机图片到相册（57mm黑白，长图分段）</button>
+    </div>
   </section>
 
   <section id="tab-detail" class="tab">
@@ -124,10 +135,11 @@
   </div>
 </div>
 
-<script src="config.js?v=3.38"></script>
-<script src="parser.js?v=3.38"></script>
-<script src="util.js?v=3.38"></script>
-<script src="lock.js?v=3.38"></script>
-<script src="app.js?v=3.38"></script>
+<script src="config.js?v=3.39"></script>
+<script src="parser.js?v=3.39"></script>
+<script src="util.js?v=3.39"></script>
+<script src="lock.js?v=3.39"></script>
+<script src="meow.js?v=3.39"></script>
+<script src="app.js?v=3.39"></script>
 </body>
 </html>

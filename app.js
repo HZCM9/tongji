@@ -657,6 +657,116 @@
     } else download(lastBlob, '统计表格-' + today() + '.png');
   };
 
+
+  /* ===== 喵喵机打印：安卓蓝牙直连；iPhone 保存图片用喵喵机 App 打 ===== */
+  function meowMsg(t) { var el = document.getElementById('meowMsg'); if (el) el.textContent = t; }
+  function detailLines() {
+    var list = filtered();
+    var lines = ['统计明细 ' + today(), '共 ' + list.length + ' 条'];
+    list.forEach(function (r) {
+      lines.push(r.person + ' ' + r.project + ' ×' + r.qty + (r.unit || '份') +
+        (r.customer ? '（' + r.customer + '）' : ''));
+    });
+    return lines.join('\n');
+  }
+  function textCanvas(text) {
+    // 喵喵机图片格式：57mm 纸宽 = 384 点，纯黑白高对比
+    var W = 384, font = 24, lh = 34, pad = 16;
+    var meas = document.createElement('canvas').getContext('2d');
+    meas.font = 'bold ' + font + 'px sans-serif';
+    var lines = [];
+    text.split('\n').forEach(function (raw) {
+      var line = '';
+      for (var i = 0; i < raw.length; i++) {
+        if (meas.measureText(line + raw[i]).width > W - pad * 2 && line) {
+          lines.push(line); line = raw[i];
+        } else line += raw[i];
+      }
+      lines.push(line);
+    });
+    var c = document.createElement('canvas');
+    c.width = W; c.height = pad * 2 + lines.length * lh;
+    var x = c.getContext('2d');
+    x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height);
+    x.fillStyle = '#000'; x.font = 'bold ' + font + 'px sans-serif';
+    lines.forEach(function (l, i) { x.fillText(l, pad, pad + font + i * lh); });
+    return c;
+  }
+  function meowSaveImage() {
+    if (!filtered().length) { alert('还没有记录，先粘贴订单识别。'); return; }
+    var full = textCanvas(summaryText() + '\n\n' + detailLines());
+    // 长图分段：每段 384 点宽、纯黑白，顺序保存后在喵喵机 App 里按顺序打印
+    var parts = window.TongjiMeow ? TongjiMeow.segmentCanvas(full) : [full];
+    var blobs = new Array(parts.length), left = parts.length;
+    parts.forEach(function (c, i) {
+      c.toBlob(function (b) {
+        blobs[i] = b;
+        if (--left > 0) return;
+        var files = blobs.map(function (blob, j) {
+          return new File([blob], '简印理单-喵喵机-' + (j + 1) + 'of' + parts.length + '.png',
+            { type: 'image/png' });
+        });
+        if (navigator.canShare && navigator.canShare({ files: files })) {
+          navigator.share({ files: files, title: '简印理单' }).catch(function () {});
+          meowMsg('已生成 ' + parts.length + ' 张图（57mm/384点黑白）。在分享里选“存储图像”存到相册，再打开喵喵机 App 按 1、2、3 顺序打印。');
+        } else {
+          blobs.forEach(function (blob, j) {
+            setTimeout(function () {
+              download(blob, '简印理单-喵喵机-' + (j + 1) + 'of' + parts.length + '.png');
+            }, j * 400);
+          });
+          meowMsg('已保存 ' + parts.length + ' 张图（57mm/384点黑白），打开喵喵机 App 按顺序打印。');
+        }
+      }, 'image/png');
+    });
+  }
+  function meowPrint(kind) {
+    if (!filtered().length) { alert('还没有记录，先粘贴订单识别。'); return; }
+    if (!window.TongjiMeow || !TongjiMeow.isSupported()) {
+      meowMsg('iPhone Safari 不能蓝牙直连。已生成图片，保存到相册后用喵喵机 App 打印。');
+      meowSaveImage(); return;
+    }
+    var canvas = textCanvas(kind === 'detail' ? detailLines() : summaryText());
+    meowMsg('正在连接喵喵机…第一次要在弹窗里选你的喵喵机。');
+    TongjiMeow.printCanvas(canvas, function (done, total) {
+      meowMsg('正在打印… ' + done + '/' + total);
+    }).then(function (r) {
+      meowMsg('已发送到 ' + r.name + '（' + r.width + ' 点宽）。没出纸就检查喵喵机开机、纸和蓝牙，再点打印汇总。');
+    }).catch(function (e) {
+      if (e && e.name === 'NotFoundError') meowMsg('没选喵喵机。点“连接喵喵机”，在弹窗里选它。');
+      else meowMsg('蓝牙打印没成功。确认喵喵机开机、没被喵喵机 App 占着，再试；或保存图片用 App 打印。');
+    });
+  }
+  var btnMeowConnect = document.getElementById('btnMeowConnect');
+  if (btnMeowConnect) btnMeowConnect.onclick = function () {
+    if (!window.TongjiMeow || !TongjiMeow.isSupported()) {
+      meowMsg('iPhone Safari 不能蓝牙直连。点下面“保存图片到相册”，再用喵喵机 App 打印。');
+      return;
+    }
+    meowMsg('正在找喵喵机…');
+    TongjiMeow.connect().then(function (name) {
+      meowMsg('已连接 ' + name + '。以后打开会自动重连，直接点打印汇总/明细。');
+    }).catch(function () {
+      meowMsg('没连上。确认喵喵机开机、蓝牙打开、没被喵喵机 App 占着，再点一次。');
+    });
+  };
+  var btnMeowSummary = document.getElementById('btnMeowSummary');
+  if (btnMeowSummary) btnMeowSummary.onclick = function () { meowPrint('summary'); };
+  var btnMeowDetail = document.getElementById('btnMeowDetail');
+  if (btnMeowDetail) btnMeowDetail.onclick = function () { meowPrint('detail'); };
+  var btnMeowSave = document.getElementById('btnMeowSave');
+  if (btnMeowSave) btnMeowSave.onclick = meowSaveImage;
+  if (window.TongjiMeow) {
+    if (!TongjiMeow.isSupported()) {
+      meowMsg('iPhone 不能蓝牙直连喵喵机。点“保存图片到相册”，再打开喵喵机 App 选图打印。');
+      if (btnMeowConnect) btnMeowConnect.textContent = 'iPhone 用图片打印（点下面保存）';
+    } else {
+      TongjiMeow.autoReconnect().then(function (name) {
+        if (name) meowMsg('已自动连接 ' + name + '，直接点打印汇总/明细。');
+      });
+    }
+  }
+
   document.querySelectorAll('.tabbar button').forEach(function (b) {
     b.onclick = function () {
       document.querySelectorAll('.tabbar button').forEach(function (x) { x.classList.remove('active'); });
@@ -748,7 +858,7 @@
 
 /* 版本缓存刷新：查 version.json（不走缓存），有新版自动带版本号重载，防旧缓存没认姓名 */
 (function(){
-  var APP_VERSION = "3.38";
+  var APP_VERSION = "3.39";
   window.__TONGJI_VERSION__ = APP_VERSION;
   var el = document.getElementById('appVer'); if (el) el.textContent = 'v' + APP_VERSION;
   try {
