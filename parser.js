@@ -1452,7 +1452,7 @@
         m[3].indexOf('桶') === 0 ? '桶' : m[3], m.index, m[0].length);
     }
     // 双份/双倍=2份（简印打单 product_qty_text）：化太岁双份、双份消灾符
-    re = new RegExp('(' + LEX_ALT + ')[ \t]*[，,、]?[ \t]*(?:双份|双倍|雙份|雙倍)', 'g');
+    re = new RegExp('(' + LEX_ALT + ')[ \t]*[，,、\\-\\/·]?[ \t]*[（(【\\[]?[ \t]*(?:双份|双倍|雙份|雙倍)[ \t]*[）)】\\]]?', 'g');
     while ((m = re.exec(text))) {
       var infoD = lexInfo(m[1]);
       add(infoD[1], setsQty(infoD, 2), infoD[2], m.index, m[0].length);
@@ -2100,7 +2100,7 @@
   // 指纹带版本号：升级后同一批重粘指纹不同，防叠加自动放行用新版重算，
   // 不再被旧版指纹挡住留旧汇总；同版本内重复粘仍挡。旧版无版本指纹
   // 等于 batchFingerprintRaw，app 靠它认出「旧版算过、这次是重算」。
-  var PARSER_VERSION = '3.64';
+  var PARSER_VERSION = '3.65';
   function batchFingerprintRaw(text) { return fingerprintOf(normalizeBatch(text)); }
   function batchFingerprint(text) {
     return PARSER_VERSION + '|' + batchFingerprintRaw(text);
@@ -2279,8 +2279,12 @@
       return curDates.every(function (d) { return prevDates.indexOf(d) >= 0; });
     }
     function customerOk(prevCust, curCust, forwarded) {
-      // 发送人不进键：同一单换个发送人转发仍只算一次（写了再加已豁免）
-      return true;
+      // 同客户内去重、不同客户分别算（C. 口径：不同客户帮同一人下单
+      // 算两次）；只有明确嵌套转发（forwarded）才跨发送人认同一单，
+      // 同客户换时间重发仍只算一次。任一发送人未知时靠正文认。
+      if (forwarded) return true;
+      if (!prevCust || !curCust) return true;
+      return prevCust === curCust;
     }
     function infoOf(msg, body) {
       var lines = body.split('\n').map(dedupNormLine).filter(Boolean);
@@ -2299,7 +2303,8 @@
       var joined = lines.join('\n');
       if (joined.replace(/\n/g, '').length < 10) return false;
       for (var i = 0; i < pool.length; i++) {
-        if (pool[i].joined && pool[i].joined === joined) return true;
+        if (pool[i].joined && pool[i].joined === joined &&
+            customerOk(pool[i].customer, customer, forwarded)) return true;
       }
       if (PER_PERSON_RE.test(body)) return false;
       var curEntries = entriesOf(body), curDates = normDates(body);
@@ -2400,7 +2405,8 @@
       // ①整条精确重复：普通消息/转发都只算一次（同单发两遍）
       for (var i = 0; i < keptInfo.length; i++) {
         var prev = keptInfo[i];
-        if (prev.joined && prev.joined === joined) {
+        if (prev.joined && prev.joined === joined &&
+            customerOk(prev.customer, msg.customer || '', msg.forwarded)) {
           noteDedup(); return;
         }
       }
@@ -2409,7 +2415,8 @@
       if (!PER_PERSON_RE.test(body)) {
         var curSigEq = semanticSig(body);
         if (curSigEq && curSigEq.dates.length && keptInfo.some(function (k) {
-          return k.sig && sigCovers(k.sig, curSigEq) && sigCovers(curSigEq, k.sig);
+          return customerOk(k.customer, msg.customer || '', msg.forwarded) &&
+            k.sig && sigCovers(k.sig, curSigEq) && sigCovers(curSigEq, k.sig);
         })) { noteDedup(); return; }
       }
       // ③子集重复（普通消息也算）：这条每人每项目都不超过前面某条
@@ -3490,7 +3497,8 @@
       if (mult) {
         var n = cnNumber(mult[1]);
         if (n != null) {
-          qty = n;
+          // 双太岁本身2份，行尾✖️2是2套=4，不能覆盖成2（少算）
+          qty = n * ((current && current.baseQty) || 1);
           if (mult[2] === '方') unit = '份'; // 接贵人下 ✖️四方 = 贵人4份
           else if (mult[2] === '瓶') unit = '瓶';
           else if (mult[2] && mult[2].indexOf('桶') === 0) unit = '桶';
@@ -3518,6 +3526,7 @@
         var eachSeg = /每人|各人|各一份|各一个/.test(segment);
         current = {
           project: projects[0].project, qty: projects[0].qty,
+          baseQty: /(?:化)?(?:双太岁|雙太歲)/.test(segment) ? 2 : 1,
           unit: projects[0].unit,
           total: !!projects[0].total || (famSeg && !eachSeg),
           recordStart: records.length, persons: []
@@ -3546,6 +3555,14 @@
         flushTotal();
         var parts = line.split('🧧');
         var family = stripEmoji(parts[0].replace(/✅/g, ''));
+        // ✅后面直接是项目（✅双太岁/✅项目：双太岁）不是家庭名，
+        // 当项目段认，否则下面的人全变「其他」少算化太岁
+        var famProj = family.replace(/^项目\s*[:：]\s*/, '');
+        if (parts.length === 1 && famProj && scanProjects(famProj).length &&
+            !findPersons(famProj, scanProjects(famProj)).length) {
+          setProject(famProj);
+          return;
+        }
         if (family) { customer = family; current = null; suppressed = false; }
         if (parts.length > 1) setProject(parts.slice(1).join('🧧'));
         return;
