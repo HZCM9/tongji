@@ -1193,10 +1193,10 @@
   }
 
   function baseQty(info){ return (info && info[3]) || 1; } // 化双太岁/双太岁本身=2份
-  // 明确写份数是总份数：化双太岁2份/共2份/各2份=2，不再翻倍；写1份是一套=2
-  function explicitQty(info, n){ var b=baseQty(info); if(n==null) return b; return b>1 && n<b ? b : n; }
-  // 乘号是套数：化双太岁×1=2；×2/双份是说明双份=2，不是4；×3起按套算=6
-  function setsQty(info, n){ var b=baseQty(info); if(n==null) return b; return b>1 && n<=b ? b : n*b; }
+  // 数量是套数，再乘本身份数（同四方贵人2份=8）：化双太岁×2/双份/2份=4，
+  // 化双太岁1份/×1=2；裸双太岁（不带化）也是2，不能只算1
+  function explicitQty(info, n){ var b=baseQty(info); return n==null ? b : n*b; }
+  function setsQty(info, n){ var b=baseQty(info); return n==null ? b : n*b; }
 
   // 遮掉不算项目的文字（等长替换，位置不变）：金额、祝愿话、媒体行
   function maskNonOrder(s) {
@@ -2100,7 +2100,7 @@
   // 指纹带版本号：升级后同一批重粘指纹不同，防叠加自动放行用新版重算，
   // 不再被旧版指纹挡住留旧汇总；同版本内重复粘仍挡。旧版无版本指纹
   // 等于 batchFingerprintRaw，app 靠它认出「旧版算过、这次是重算」。
-  var PARSER_VERSION = '3.63';
+  var PARSER_VERSION = '3.64';
   function batchFingerprintRaw(text) { return fingerprintOf(normalizeBatch(text)); }
   function batchFingerprint(text) {
     return PARSER_VERSION + '|' + batchFingerprintRaw(text);

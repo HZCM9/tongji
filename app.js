@@ -365,7 +365,7 @@
     if (btn && btn.focus) btn.focus();
   }
   // 没认全提示（写错/属相/日期/数量核对）：识别完立刻显示，不等弹窗选择，
-  // 有提示时停在提示处，不自动滚走（v3.63 恢复：之前粘贴后滚到表格按钮，
+  // 有提示时停在提示处，不自动滚走（v3.64 恢复：之前粘贴后滚到表格按钮，
   // 提示在上面被滚过去了，看起来像提示没了）
   function showUnrecognized(list) {
     var box = document.getElementById('unrecBox');
@@ -1085,7 +1085,7 @@
         pasteWasEmpty = false;
         document.getElementById('btnParse').click();
         setTimeout(function () {
-          // 有没认全提示先停在提示处看核对，没有才滚到生成表格（v3.63）
+          // 有没认全提示先停在提示处看核对，没有才滚到生成表格（v3.64）
           var ub = document.getElementById('unrecBox');
           if (ub && !ub.classList.contains('hidden')) {
             ub.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -1118,7 +1118,7 @@
 
 /* 版本缓存刷新：查 version.json（不走缓存），有新版自动带版本号重载，防旧缓存没认姓名 */
 (function(){
-  var APP_VERSION = "3.63";
+  var APP_VERSION = "3.64";
   window.__TONGJI_VERSION__ = APP_VERSION;
   var el = document.getElementById('appVer'); if (el) el.textContent = 'v' + APP_VERSION;
   try {
