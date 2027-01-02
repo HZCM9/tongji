@@ -74,7 +74,7 @@
   }
 
   var DATETIME_LINE = /^(?:\d{4}年\d{1,2}月\d{1,2}日|\d{4}[-.]\d{1,2}[-.]\d{1,2}|\d{1,2}月\d{1,2}日|昨天|今天|前天|星期[一二三四五六日天])\s*(?:上午|下午|晚上|凌晨)?\s*\d{1,2}:\d{2}(?::\d{2})?$/;
-  var DATE_RE_SRC = '(?:(?:农历|阴历|旧历|農曆|陰曆|舊曆)\\s*\\d{4}年\\s*(?:闰|閏)?(?:正|冬|腊|臘|[一二三四五六七八九十]+)月\\s*(?:初[一二三四五六七八九十]|廿[一二三四五六七八九]?|卅[一二三四五六七八九]?|[一二三四五六七八九十]+)[日号]?|\\d{4}年\\s*(?:正|冬|腊|臘)月\\s*(?:初[一二三四五六七八九十]|廿[一二三四五六七八九]?|卅[一二三四五六七八九]?)[日号]?|\\d{4}年\\s*\\d{1,2}月\\s*\\d{1,2}[日号]?|\\d{2}年\\d{1,2}月\\d{1,2}[日号]|\\d{1,2}号\\s*\\d{1,2}月\\s*\\d{4}年|\\d{4}[-.]\\d{1,2}[-.]\\d{1,2}|\\d{4}\\s*\\/\\s*\\d{1,2}\\s*\\/\\s*\\d{1,2}|\\d{4}\\.\\d{4}|\\d{4}[-.]\\d{1,2}\\s+\\d{1,2}|\\d{4}\\s+\\d{1,2}\\s+\\d{1,2}|\\d{4}\\s*(?:阳历|阴历|农历|新历|旧历)?\\s*\\d{1,2}\\.\\d{1,2}(?![\\d.])|(?:阳历|阴历|农历|新历|旧历)\\s*\\d{1,2}\\.\\d{1,2}(?![\\d.])|(?:阳历|阴历|农历|新历|旧历)?\\s*[一二三四五六七八九十]+月\\d{1,2}[日号]|\\d{4}\\s*(?:年)?\\s*(?:阳历|阴历|农历|新历|旧历)\\s*\\d{1,2}月\\d{1,2}[日号]?|(?:阳历|阴历|农历|新历|旧历)\\s*\\d{1,2}月\\d{1,2}[日号])';
+  var DATE_RE_SRC = '(?:(?:农历|阴历|旧历|農曆|陰曆|舊曆)\\s*[:：]?\\s*\\d{4}年\\s*(?:闰|閏)?(?:正|冬|腊|臘|[一二三四五六七八九十]+)月\\s*(?:初[一二三四五六七八九十]|廿[一二三四五六七八九]?|卅[一二三四五六七八九]?|[一二三四五六七八九十]+)[日号]?|\\d{4}年\\s*(?:正|冬|腊|臘)月\\s*(?:初[一二三四五六七八九十]|廿[一二三四五六七八九]?|卅[一二三四五六七八九]?)[日号]?|\\d{4}年\\s*\\d{1,2}月\\s*\\d{1,2}[日号]?|\\d{2}年\\d{1,2}月\\d{1,2}[日号]|\\d{1,2}号\\s*\\d{1,2}月\\s*\\d{4}年|\\d{4}[-.]\\d{1,2}[-.]\\d{1,2}|\\d{4}\\s*\\/\\s*\\d{1,2}\\s*\\/\\s*\\d{1,2}|\\d{4}\\.\\d{4}|\\d{4}[-.]\\d{1,2}\\s+\\d{1,2}|\\d{4}\\s+\\d{1,2}\\s+\\d{1,2}|\\d{4}\\s*(?:阳历|阴历|农历|新历|旧历)?\\s*\\d{1,2}\\.\\d{1,2}(?![\\d.])|(?:阳历|阴历|农历|新历|旧历)\\s*\\d{1,2}\\.\\d{1,2}(?![\\d.])|(?:阳历|阴历|农历|新历|旧历)?\\s*[一二三四五六七八九十]+月\\d{1,2}[日号]|\\d{4}\\s*(?:年)?\\s*(?:阳历|阴历|农历|新历|旧历)\\s*\\d{1,2}月\\d{1,2}[日号]?|(?:阳历|阴历|农历|新历|旧历)\\s*\\d{1,2}月\\d{1,2}[日号])';
   function hasDate(s) { return new RegExp(DATE_RE_SRC).test(s); }
 
   // 项目词表：[写法, 归一名称, 默认单位]，长词在前避免被短词截断
@@ -209,7 +209,7 @@
           }
           return blank(m);
         })
-      .replace(/贵人相助|貴人相助|贵人相帮|财路畅通|財路暢通|事业顺遂|事業順遂|事业顺顺利利|平安健康|健康平安/g, blank)
+      .replace(/事事顺利|事事順利|诸事顺遂|諸事順遂|贵人相助|貴人相助|贵人相帮|财路畅通|財路暢通|事业顺遂|事業順遂|事业顺顺利利|平安健康|健康平安/g, blank)
       .replace(/身体健康|身體健康|万事如意|萬事如意|恭喜发财|恭喜發財|平安喜乐|平安喜樂|健康长寿|健康長壽|事业顺利|事業順利|事业有成|事業有成|财运亨通|財運亨通|心想事成|吉祥如意|福星高照|岁岁平安|歲歲平安|年年有余|年年有餘|大吉大利|顺顺利利|順順利利|平平安安|健健康康|平安健康|健康平安|生意兴隆|生意興隆|财源广进|財源廣進|福寿安康|福壽安康|阖家幸福|闔家幸福|全家幸福|幸福安康|诸事顺利|諸事順利|一切顺利|一切順利|好运连连|好運連連|鸿运当头|鴻運當頭/g, blank);
   }
 
@@ -655,7 +655,9 @@
   function isSuspiciousName(name) {
     if (!name) return true;
     if (SUSPICIOUS_NAME_RE.test(name)) return true;
-    if (/(身体健康|平安顺利|财运亨通|项目|客户姓名|订单|谢谢|麻烦|请问|多少钱|全家福|合单|汇总|合计|愿望|性别|生肖|属相|年龄|生日|出生|阳历|阴历|农历|祈愿)/.test(name)) return true;
+    if (/(身体健康|平安顺利|财运亨通|事事顺利|心想事成|万事如意|吉祥如意|平安健康|健康平安|事业顺利|一切顺利|诸事顺利|项目|客户姓名|订单|谢谢|麻烦|请问|多少钱|全家福|合单|汇总|合计|愿望|性别|生肖|属相|年龄|生日|出生|阳历|阴历|农历|祈愿)/.test(name)) return true;
+    // 农历日期残字（年腊月初/冬月二十）不是姓名
+    if (/(腊月|臘月|冬月|正月|初[一二三四五六七八九十]|廿[一二三四五六七八九]?$|年[正冬腊臘一二三四五六七八九十]+月)/.test(name)) return true;
     if (/^[愿祝给帮为替]/.test(name)) return true;
     return false;
   }
@@ -1139,7 +1141,18 @@
   // 把一条消息正文拆成条目：项目行+人行合并，人后新项目行开新条目
   function splitEntries(body, report) {
     var rawLines = body.split('\n').map(function (x) { return x.trim(); }).filter(Boolean);
-    var entries = [], cur = null;
+    var entries = [], cur = null, afterWishLabel = false;
+    // 纯愿望成语一行（事事顺利/心想事成…）不是人名也不是项目；
+    // 祈愿：标签后多行愿望同理丢弃，后面的项目行归上一人
+    var WISH_IDIOM_RE = /(事事顺利|事事順利|心想事成|万事如意|萬事如意|吉祥如意|平安健康|健康平安|身体健康|身體健康|平安顺利|平安順利|财运亨通|財運亨通|事业顺利|事業順利|事业有成|事業有成|一切顺利|一切順利|诸事顺利|諸事順利|诸事顺遂|平安喜乐|平安喜樂|健康长寿|健康長壽|福星高照|岁岁平安|歲歲平安|年年有余|年年有餘|大吉大利|顺顺利利|順順利利|平平安安|健健康康|生意兴隆|生意興隆|财源广进|財源廣進|福寿安康|福壽安康|阖家幸福|闔家幸福|全家幸福|幸福安康|好运连连|好運連連|鸿运当头|鴻運當頭|恭喜发财|恭喜發財|平安顺遂|贵人相助|貴人相助|财路畅通|財路暢通|事业顺遂|事業順遂)/g;
+    function isWishOnlyLine(line, allowBare) {
+      if (hasDate(line)) return false;
+      var rest = line.replace(WISH_IDIOM_RE, '')
+        .replace(/^(?:祈愿|祈願|愿望|願望|心愿|心願|许愿|許願|祈求|祝愿|祝福|祝|愿)\s*[:：]?/, '')
+        .replace(/[\s，。；;、,＋+➕:：!！~～]/g, '');
+      if (rest === '') return true;
+      return !!allowBare && /^(平安|健康|顺利|顺遂|幸福|快乐|安康)+$/.test(rest);
+    }
     function dateCount(s) { var r = new RegExp(DATE_RE_SRC, 'g'); return (s.match(r) || []).length; }
     rawLines.forEach(function (line, idx) {
       // 波浪线/横线分隔：上一单结束，下一行另起一单
@@ -1151,7 +1164,11 @@
       var lineDate = hasDate(line), lineProj = scanProjects(line).length > 0;
       // 愿望/功德回向行不计：愿望：希望公司…/功德回向:…（带真项目数量的除外，
       // 全家挂灯笼，祈愿… 的挂灯笼在 mask 后仍是项目，保留）
-      if (/^(?:愿望|願望|祈愿|祈願|心愿|心願|功德回向|回向)\s*[:：]/.test(line) && !lineProj) return;
+      if (/^(?:愿望|願望|祈愿|祈願|心愿|心願|功德回向|回向)\s*[:：]/.test(line) && !lineProj) {
+        afterWishLabel = true; return;
+      }
+      if (isWishOnlyLine(line, afterWishLabel)) return; // 愿望续行丢弃，不抢人名
+      if (!/^(?:愿望|願望|祈愿|祈願|心愿|心願)\s*[:：]?\s*$/.test(line)) afterWishLabel = false;
       if (/^愿(?:\d{4}年|身体|平安|健康|财运|顺利|家人|全家)/.test(line) && !lineProj) return;
       // 聊天问句（健康是清水吗/这个多少钱吗）：不是订单，整行丢弃不报错
       if (!lineDate && /[吗么][？?。]?$/.test(line)) return;
@@ -1306,7 +1323,8 @@
     var noise = [
       /(?:客户姓名|报单姓名|下单姓名|姓名|名字|人名|报单人|下单人|项目|愿望|祈愿|性别|生肖|属相|年龄)\s*[:：=]?/g, /阳生历日|阳生历|阴历农历/g, /出生年月日\s*[:：]?/g, /出生日期\s*[:：]?/g, /年月日/g, /生日\s*[:：]?/g, /时间\s*[:：]?\s*\d{1,2}[:：]\d{2}/g, /(?:属相|屬相)\s*[:：]?/g, /[属屬][鼠牛虎兔龙龍蛇马馬羊猴鸡雞狗猪豬]/g,
       /先生|女士|老板|老师|师傅|姐姐|哥哥|弟弟|妹妹/g,
-      /愿身体健康|愿平安|身体健康|财运亨通|平安顺利/g,
+      /愿身体健康|愿平安|身体健康|财运亨通|平安顺利|事事顺利|心想事成|万事如意|吉祥如意|平安健康|健康平安|事业顺利|一切顺利|诸事顺利/g,
+      /(?:农历|阴历|旧历|農曆|陰曆|舊曆)?\s*[:：]?\s*\d{4}年\s*(?:闰|閏)?(?:正|冬|腊|臘|[一二三四五六七八九十]+)月\s*(?:初[一二三四五六七八九十]|廿[一二三四五六七八九]?|卅[一二三四五六七八九]?|[一二三四五六七八九十]+)[日号]?/g,
       // 项目修饰/地点/愿望词不当姓名：至尊版头香/皇恩寺捐大米/祈愿…平安顺遂/一定是实际的阳历
       /至尊版|至尊|皇恩寺|清水寺|寺庙|大号|中号|小号|厘米|一定是|实际的|平安顺遂|顺遂|祈愿|愿望|功德回向|回向|全家|家人/g,
       /阿赞[^\s，,。＋+]{1,6}/g, /阳历|阴历|农历|新历|旧历|男孩|女孩|小孩|夫妻|一对一/g,
@@ -1410,7 +1428,7 @@
         var tradZ2 = { '龍':'龙','馬':'马','雞':'鸡','豬':'猪' };
         var lzz = tradZ2[lz[1] || lz[2]] || (lz[1] || lz[2]);
         zodiacChecks.push({ person: personFor(lunarM.index), z: lzz,
-          y: +lunarM[1], mo: lMon || 6 });
+          y: +lunarM[1], mo: lMon || 6, lunar: true });
       }
     }
     var re = /(\d{4})年(\d{1,2})月(\d{1,2})[日号]?|(\d{2})年(\d{1,2})月(\d{1,2})[日号]|(\d{1,2})号\s*(\d{1,2})月\s*(\d{4})年|(\d{4})[-.\/](\d{1,2})[-.\/](\d{1,2})|(\d{4})\.(\d{2})(\d{2})/g;
@@ -1442,6 +1460,11 @@
         return;
       }
       if (new Date(dt.y, dt.mo - 1, dt.d) > todayDt && !isBirthDate) return;
+      var lbStart = entry.lastIndexOf('\n', dt.index) + 1;
+      var lb = entry.slice(lbStart, dt.index);
+      dt.lunar = Math.max(lb.lastIndexOf('阴历'), lb.lastIndexOf('农历'), lb.lastIndexOf('旧历'),
+        lb.lastIndexOf('陰曆'), lb.lastIndexOf('農曆')) >
+        Math.max(lb.lastIndexOf('阳历'), lb.lastIndexOf('陽曆'), lb.lastIndexOf('新历'));
       allBirthDates.push(dt);
       var winStart = i > 0 ? dates[i - 1].end : Math.max(0, dt.index - 30);
       var winEnd = i + 1 < dates.length ? dates[i + 1].index : Math.min(entry.length, dt.end + 20);
@@ -1487,7 +1510,14 @@
       if (!tokens.length) return;
       tokens.sort(function (a, b) { return a.dist - b.dist; });
       var z = tradZ[tokens[0].z] || tokens[0].z;
-      zodiacChecks.push({ person: personFor(dt.index), z: z, y: dt.y, mo: dt.mo });
+      // 阴历口径：日期同行标了阴历/农历（且不是阳历行）才算阴历日期
+      var lineBefore = entry.slice(lineStart, dt.index);
+      var lunarAt = Math.max(lineBefore.lastIndexOf('阴历'), lineBefore.lastIndexOf('农历'),
+        lineBefore.lastIndexOf('旧历'), lineBefore.lastIndexOf('陰曆'), lineBefore.lastIndexOf('農曆'));
+      var solarAt = Math.max(lineBefore.lastIndexOf('阳历'), lineBefore.lastIndexOf('陽曆'),
+        lineBefore.lastIndexOf('新历'));
+      zodiacChecks.push({ person: personFor(dt.index), z: z, y: dt.y, mo: dt.mo,
+        lunar: lunarAt >= 0 && lunarAt > solarAt });
     });
     // 阴历+阳历双日期是同一次出生：任一日期的年份属相和写的对上就不报；
     // 年初生日属相可能按上一年算（春节前后），也不误报。都对不上才提醒，
@@ -1503,13 +1533,16 @@
       // 一并比对，任一对上就不报
       allBirthDates.forEach(function (dt) {
         if (personFor(dt.index) === person) {
-          checks.push({ person: person, z: stated, y: dt.y, mo: dt.mo });
+          checks.push({ person: person, z: stated, y: dt.y, mo: dt.mo, lunar: dt.lunar });
         }
       });
       var ok = checks.some(function (c) {
         var expected = ZODIAC[((c.y - 4) % 12 + 12) % 12];
         var prevYear = ZODIAC[((c.y - 5) % 12 + 12) % 12];
-        return stated === expected || (c.mo <= 2 && stated === prevYear);
+        var nextYear = ZODIAC[((c.y - 3) % 12 + 12) % 12];
+        // 阴历冬月/腊月已跨到阳历下一年，按阳历年写属相（腊月属下一年）也对
+        return stated === expected || (c.mo <= 2 && stated === prevYear) ||
+          (c.lunar && c.mo >= 11 && stated === nextYear);
       });
       if (!ok) {
         report.unrecognized.push(person + '（属相和生日对不上，请核对）');
