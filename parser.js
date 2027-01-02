@@ -105,11 +105,15 @@
     ['放生','放生','份'], ['超度','超度','份'],
     ['化太岁符','化太岁','份'], ['化太歲符','化太岁','份'],
     ['化太岁','化太岁','份'], ['化太歲','化太岁','份'],
+    ['太岁符','化太岁','份'], ['太歲符','化太岁','份'],
+    ['犯太岁','化太岁','份'], ['犯太歲','化太岁','份'],
+    ['拜太岁','化太岁','份'], ['拜太歲','化太岁','份'],
+    ['太岁','化太岁','份'], ['太歲','化太岁','份'],
     ['补财库','正常补财库','份'], ['補財庫','正常补财库','份'],
     ['踩小人','踩小人','份'], ['化凶星','化凶星','份'], ['化煞','化煞','份'],
     ['开财门','开财门','份'], ['開財門','开财门','份'],
     ['神符','神符','份'], ['请健康','健康','份'], ['請健康','健康','份'],
-    ['健康','健康','份'], ['消灾','消灾','份'], ['消災','消灾','份'],
+    ['健康','健康','份'], ['消灾','消灾符','份'], ['消災','消灾符','份'],
     ['学业','学业','份'], ['學業','学业','份'],
     ['平安','平安','份'], ['财运','财运','份'], ['財運','财运','份'],
     ['事业','事业','份'], ['事業','事业','份'],
@@ -166,6 +170,8 @@
       .replace(/(?:一|两|三|几)[ \t]*份[ \t]*(?:工作|事业|收入|好运|礼物|感情|爱)/g, blank)
       .replace(/(?:一|两|三|几)[ \t]*(?:套|组)[ \t]*(?:房|衣服|数据|方案|系统|家具|化妆|首饰|餐具|工具|课程|房子|设备|软件|题|动作|练习)/g, blank)
       .replace(/三羊开泰|三陽開泰|一根筋|一根头发|一根草/g, blank)
+      // 太岁保佑/太岁星君是愿望话不是项目；单独「太岁」才是化太岁简称
+      .replace(/太岁(?:保佑|星君|爷|公)|太歲(?:保佑|星君|爺|公)/g, blank)
       .replace(/(?:接|成交|签|开出|下|成)[ \t]*单/g, blank)
       .replace(/张[ \t]*(?:照片|银行卡|证件|身份证)/g, blank)
       .replace(/(?:一家人|全家|家人)[ \t]*(?:平安|健康|幸福)/g, blank)
@@ -578,7 +584,7 @@
   var NAME_STOP_RE = /(项目|客户|姓名|名字|愿望|身体|平安顺利|财运亨通|地址|电话|订单|统计|汇总|合计|其他|合单|全家|灯笼|挂灯|谢谢|麻烦|请问|多少钱)/;
   // 置信检查：姓名疑似项目词/愿望词时不硬认（认错比没认更伤），
   // 宁可没认出并提示核对。王健康这类姓名含项目字但整名不是项目词的照常认。
-  var SUSPICIOUS_NAME_RE = /^(健康|平安|财运|事业|学业|消灾|爱情|姻缘|贵人|化太岁|太岁|健康符|消灾符|学业符|事业符|爱情符|补财库|开运门|踩小人|化凶星|象神|灯笼|全家|家人|孩子|老人|合单|其他|汇总|合计|总计|订单|客户|项目|愿望|身体|顺利|亨通|谢谢|麻烦|好的|收到|请问|多少钱|统计|数量|地址|电话|清水|返图|转单)$/;
+  var SUSPICIOUS_NAME_RE = /^(健康|平安|财运|事业|学业|消灾|爱情|姻缘|贵人|化太岁|太岁|太岁保佑|太岁星君|健康符|消灾符|学业符|事业符|爱情符|补财库|开运门|踩小人|化凶星|象神|灯笼|全家|家人|孩子|老人|合单|其他|汇总|合计|总计|订单|客户|项目|愿望|身体|顺利|亨通|谢谢|麻烦|好的|收到|请问|多少钱|统计|数量|地址|电话|清水|返图|转单)$/;
   function isSuspiciousName(name) {
     if (!name) return true;
     if (SUSPICIOUS_NAME_RE.test(name)) return true;
@@ -753,6 +759,14 @@
       var nxt = (nextLine || '').trim();
       if (nxt && isFragmentLine(nxt)) return null;
     }
+    // 项目标题行（化太岁：/【消灾符】/健康卷名单：）是下面多人的组头，
+    // 不是客户昵称；当成客户名会让下面的人全变「其他」
+    var headStripped = t.replace(/【|】|名单|名單|项目|項目|[:：\s]/g, '');
+    var headProjects = scanProjects(headStripped);
+    if (headStripped && headProjects.length &&
+        headProjects.reduce(function (s, p) { return s + (p.end - p.index); }, 0) >=
+          headStripped.replace(/[0-9一二两三四五六七八九十份张套组桶根+＋➕×xX*]/g, '').length &&
+        !hasDate(t)) return null;
     // 分组标记行和星期行不是发送人昵称，交给分组解析处理
     if (/^[✅🧧（(]/.test(t) || /^(星期|周)[一二三四五六日天]$/.test(t)) return null;
     // 取消/改单行不是发送人昵称（退单：/不要了：也不能当客户名，否则取消会丢）
@@ -772,6 +786,7 @@
     if (m && !/\d{4}年/.test(m[1])) return { customer: stripEmoji(m[1]), rest: m[2] || '' };
     m = t.match(/^([^\s:：，,。＋+]{2,20})\s*[:：]\s*(.+)$/);
     if (m && !/(年|月|日|姓名|属相|地址|化太岁|健康|消灾|贵人|桶|我|来了|订单)/.test(m[1]) &&
+        !scanProjects(m[1]).length &&
         (hasDate(m[2]) || scanProjects(m[2]).length)) {
       return { customer: stripEmoji(m[1]), rest: m[2] };
     }
@@ -1645,11 +1660,8 @@
             return;
           }
         }
-        if (isProjectHeadBody(last.body) && bodyHasPerson(msg.body) &&
-            !isContinuationBody(msg.body)) {
-          last.body += '\n' + msg.body;
-          return;
-        }
+        // 项目组头单独一条（化太岁）不只并下一条：不合并，交给组头状态，
+        // 后面连续无项目的人都算这个项目（只并第一人会让后面的人变「其他」）
       }
       if (isNameOnlyMsg) pendingNameCount[cust] = (pendingNameCount[cust] || 0) + 1;
       mergedMsgs.push({ customer: msg.customer, body: msg.body });
@@ -1659,6 +1671,9 @@
     // 不同客户不串。整批都没有这个客户的人时才保留合单+核对提醒。
     var lastPersonByCustomer = Object.create(null);
     var pendingProjByCustomer = Object.create(null);
+    // 项目组头（化太岁：/单独一条化太岁）：后面连续无项目的人都算组头项目，
+    // 直到有人自带项目为止；组头先到时第一人自带项目也照样加上组头
+    var groupHeadByCustomer = Object.create(null);
     // 纯项目条（消灾符/补财库9桶金）任何位置归最近的人：发送人换了/没发送人/
     // 分组客户名不同时，同客户找不到就归全批最近一个人，不生成无名条
     var lastPersonOverall = null; // {person, customer}
@@ -1739,27 +1754,44 @@
           dequeuePendingName(fallbackCustomer || '', person);
         });
       }
-      var queue = takeQueue(pendingProjByCustomer, fallbackCustomer || '');
-      if (queue && queue.length) {
-        var first = persons[0];
-        var firstRec = slice.filter(function (r) { return r.person === first; })[0];
-        // 下一个人没写项目（只有“其他”）：排队的项目就是他的，撤掉“其他”
-        if (slice.filter(function (r) { return r.person === first; })
-            .every(function (r) { return r.project === '其他' || r.project === '待确认'; })) {
-          for (var i = records.length - 1; i >= start; i--) {
-            if (records[i].person === first &&
-                (records[i].project === '其他' || records[i].project === '待确认')) {
-              records.splice(i, 1);
+      var headKey = groupHeadByCustomer[fallbackCustomer || ''] ? (fallbackCustomer || '')
+        : Object.keys(groupHeadByCustomer)[0];
+      var head = headKey != null ? groupHeadByCustomer[headKey] : null;
+      if (head && head.projects.length) {
+        var wasApplied = head.appliedFirst;
+        var sliceHasReal = slice.some(function (r) {
+          return r.project !== '其他' && r.project !== '待确认';
+        });
+        persons.forEach(function (person, pi) {
+          var mine = slice.filter(function (r) { return r.person === person; });
+          var onlyOther = mine.length && mine.every(function (r) {
+            return r.project === '其他' || r.project === '待确认';
+          });
+          // 第一人照加组头（自带项目也加）；之后只给无项目的人加
+          if (!onlyOther && (wasApplied || pi > 0)) return;
+          if (onlyOther) {
+            for (var i = records.length - 1; i >= start; i--) {
+              if (records[i].person === person &&
+                  (records[i].project === '其他' || records[i].project === '待确认')) {
+                records.splice(i, 1);
+              }
             }
           }
-        }
-        queue.forEach(function (p) {
-          records.push({ customer: firstRec ? firstRec.customer : (fallbackCustomer || ''),
-            person: first, project: p.project, qty: p.qty, unit: p.unit });
+          head.projects.forEach(function (p) {
+            var already = records.some(function (r) {
+              return r.person === person && r.project === p.project &&
+                (r.customer || '') === (mine[0] ? (mine[0].customer || '') : (fallbackCustomer || ''));
+            });
+            if (!already) {
+              records.push({ customer: mine[0] ? mine[0].customer : (fallbackCustomer || ''),
+                person: person, project: p.project, qty: p.qty, unit: p.unit });
+            }
+          });
+          head.used = true;
         });
-        Object.keys(pendingProjByCustomer).forEach(function (k) {
-          if (pendingProjByCustomer[k] === queue) delete pendingProjByCustomer[k];
-        });
+        head.appliedFirst = true;
+        // 组头生效后遇到自带项目的人，组头结束，后面无项目的人不再硬套
+        if (wasApplied && sliceHasReal) delete groupHeadByCustomer[headKey];
       }
       slice.forEach(function (r) {
         if (r.person && r.person !== '合单') {
@@ -1971,11 +2003,12 @@
             });
             entryHistory.push({ start: entryStart, end: records.length });
           } else {
-            var queue2 = pendingProjByCustomer[custKey] ||
-              (pendingProjByCustomer[custKey] = []);
+            // 前面没人：这是项目组头，后面连续无项目的人都算它
+            var head2 = groupHeadByCustomer[custKey] ||
+              (groupHeadByCustomer[custKey] = { projects: [], appliedFirst: false,
+                used: false, entry: entry.split('\n')[0], customer: custKey });
             pureProjects.forEach(function (p) {
-              queue2.push({ project: p.project, qty: p.qty, unit: p.unit,
-                entry: entry.split('\n')[0] });
+              head2.projects.push({ project: p.project, qty: p.qty, unit: p.unit });
             });
           }
           return;
@@ -2022,14 +2055,31 @@
         });
       });
     });
-    // 排队的纯项目到最后也没等到同客户的人：保留合单并提醒核对，不串给别的客户
-    Object.keys(pendingProjByCustomer).forEach(function (custKey) {
-      pendingProjByCustomer[custKey].forEach(function (p) {
-        if (report) report.unrecognized.push(p.entry + '（没认出姓名）');
+    // 项目组头到最后也没等到人：保留合单并提醒核对，不串给别的客户
+    Object.keys(groupHeadByCustomer).forEach(function (custKey) {
+      var head3 = groupHeadByCustomer[custKey];
+      if (head3.used) return;
+      if (report) report.unrecognized.push(head3.entry + '（没认出姓名）');
+      head3.projects.forEach(function (p) {
         records.push({ customer: custKey, person: '合单',
           project: p.project, qty: p.qty, unit: p.unit });
       });
     });
+    // 健康简称上下文归类（谨慎）：同客户只有一种健康产品时，裸「健康」并入它
+    // （健康+健康桶=健康桶，健康+健康符=健康符，健康+健康卷=健康卷）；
+    // 多种并存或一种都没有时保留「健康」不硬猜，健康桶本身不改名
+    normalizeHealthInPlace(records);
+    // 无项目的人不生成「其他」污染汇总：尽量归项目都试过了还剩的，
+    // 不统计并明确提醒核对（宁可提醒，不乱认）
+    for (var oi = records.length - 1; oi >= 0; oi--) {
+      if (records[oi].project === '其他') {
+        if (report) {
+          report.unrecognized.push(records[oi].person +
+            '（没写项目，未统计，请核对）');
+        }
+        records.splice(oi, 1);
+      }
+    }
     var merged = [], seen = Object.create(null);
     records.forEach(function (r) {
       if (!(r.qty > 0)) return; // 0份不算，也不生成待确认
@@ -2043,18 +2093,53 @@
     return merged;
   }
 
-  // 项目名归一：桶/桶金是补财库单位不是项目名，旧记录里存的也并回补财库
+  // 项目名归一：桶/桶金是补财库单位不是项目名，旧记录里存的也并回补财库；
+  // 消灾是消灾符简称、太岁是化太岁简称，旧记录汇总时也并过去
   function normalizeProject(project) {
     if (project === '桶' || project === '桶金') return '正常补财库';
     if (project === '一对一') return '普通一对一补财库';
+    if (project === '消灾' || project === '消災') return '消灾符';
+    if (project === '太岁' || project === '太歲') return '化太岁';
     return project;
+  }
+
+  // 健康简称上下文归类（谨慎）：按客户看，同客户只有一种健康产品
+  // （健康桶/健康符/健康卷）时裸「健康」并入那一种；多种并存或没有时
+  // 保留「健康」不硬猜。健康桶本身是独立产品，不改名成卷/符。
+  function normalizeHealthInPlace(records) {
+    var kindsByCustomer = Object.create(null);
+    (records || []).forEach(function (r) {
+      var p = normalizeProject(r.project);
+      if (p === '健康桶' || p === '健康符' || p === '健康卷') {
+        var cust = r.customer || '';
+        if (!kindsByCustomer[cust]) kindsByCustomer[cust] = Object.create(null);
+        kindsByCustomer[cust][p] = 1;
+      }
+    });
+    (records || []).forEach(function (r) {
+      if (r.project !== '健康') return;
+      var kinds = kindsByCustomer[r.customer || ''];
+      if (!kinds) return;
+      var list = Object.keys(kinds);
+      if (list.length !== 1) return;
+      r.project = list[0];
+      if (list[0] === '健康桶' && (r.unit || '份') === '份') r.unit = '桶';
+    });
+    return records;
+  }
+  function normalizedCopy(records) {
+    return normalizeHealthInPlace((records || []).map(function (r) {
+      var c = {}; for (var k in r) c[k] = r[k];
+      c.project = normalizeProject(c.project);
+      return c;
+    })).filter(function (r) { return r.project !== '其他'; });
   }
 
   // 一个人做了哪些项目：按 项目+客户+单位 合并数量（点人名展开用）。
   // records 传当前筛选后的记录，展开内容与汇总口径一致。
   function personDetail(records, person) {
     var map = Object.create(null);
-    (records || []).forEach(function (r) {
+    normalizedCopy(records).forEach(function (r) {
       if (!r || r.person !== person || !(r.qty > 0)) return;
       var project = normalizeProject(r.project);
       var customer = r.customer || '未识别客户';
@@ -2075,6 +2160,7 @@
   }
 
   function summarize(records) {
+    records = normalizedCopy(records);
     function agg(keyFn) {
       // 无原型对象：项目/客户名叫 __proto__ 也不会污染汇总
       var map = Object.create(null);
@@ -2117,7 +2203,7 @@
   // 汇总区沿用明细的 项目/数量/单位 三列对齐；多单位项目一行一个单位，
   // 最后加一行合计（与汇总页合计一致）。records 传当前筛选后的记录。
   function csvExportRows(records) {
-    records = records || [];
+    records = normalizedCopy(records);
     var rows = [['日期', '客户', '姓名', '项目', '数量', '单位']].concat(
       records.map(function (r) {
         return [r.date || '', r.customer || '', r.person,
