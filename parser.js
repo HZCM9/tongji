@@ -141,7 +141,7 @@
     var EACH_W = '(?:每人各|各人|各|每人|每位)';
     // 共N份/各N份必须先于裸项目认领，否则“至尊补财库共18桶”会被裸至尊先抢成1份再多出18桶。
     // N神符共/各M份：18神符共3份=18神符总共3份
-    re = new RegExp('(' + NUM + ')\\s*神符\\s*[，,、]?\\s*(' + TOTAL_W + '|' + EACH_W + ')\\s*(' + NUM + ')\\s*份', 'g');
+    re = new RegExp('(' + NUM + ')[ \t]*神符[ \t]*[，,、]?[ \t]*(' + TOTAL_W + '|' + EACH_W + ')[ \t]*(' + NUM + ')[ \t]*份', 'g');
     while ((m = re.exec(text))) {
       var pnT = cnNumber(m[1]);
       add((pnT != null ? pnT : m[1]) + '神符', cnNumber(m[3]), '份', m.index, m[0].length,
@@ -149,7 +149,7 @@
     }
     // 贵人共/各：贵人共8份=总共8份只算一次；四方贵人共2份=2份四方贵人共8份；
     // 四方贵人各2份=每人2份四方贵人=每人8份（与四方贵人2份=8同一规则）
-    re = new RegExp('接?\\s*(?:(' + NUM + ')\\s*方\\s*)?(?:贵人|貴人)\\s*[，,、]?\\s*(' + TOTAL_W + '|' + EACH_W + ')\\s*(' + NUM + ')\\s*(份|方)', 'g');
+    re = new RegExp('接?[ \t]*(?:(' + NUM + ')[ \t]*方[ \t]*)?(?:贵人|貴人)[ \t]*[，,、]?[ \t]*(' + TOTAL_W + '|' + EACH_W + ')[ \t]*(' + NUM + ')[ \t]*(份|方)', 'g');
     while ((m = re.exec(text))) {
       var gBase = m[1] ? cnNumber(m[1]) : 1, gN = cnNumber(m[3]);
       if (gBase != null && gN != null) {
@@ -157,33 +157,33 @@
           /共|合计|合計/.test(m[2]) ? { total: true } : null);
       }
     }
-    re = new RegExp(TOTAL_W + '\\s*(' + NUM + ')\\s*份\\s*接?\\s*(?:(' + NUM + ')\\s*方\\s*)?(?:贵人|貴人)', 'g');
+    re = new RegExp(TOTAL_W + '[ \t]*(' + NUM + ')[ \t]*份[ \t]*接?[ \t]*(?:(' + NUM + ')[ \t]*方[ \t]*)?(?:贵人|貴人)', 'g');
     while ((m = re.exec(text))) {
       var gB2 = m[2] ? cnNumber(m[2]) : 1, gN2 = cnNumber(m[1]);
       if (gB2 != null && gN2 != null) add('贵人', gB2 * gN2, '份', m.index, m[0].length, { total: true });
     }
     // 项目共N份（总共只算一次）/ 项目各N份·每人N份（每人这个数量）
-    re = new RegExp('(' + LEX_ALT + ')\\s*[，,、]?\\s*' + TOTAL_W + '\\s*(' + NUM + ')\\s*' + UNIT, 'g');
+    re = new RegExp('(' + LEX_ALT + ')[ \t]*[，,、]?[ \t]*' + TOTAL_W + '[ \t]*(' + NUM + ')[ \t]*' + UNIT, 'g');
     while ((m = re.exec(text))) {
       var infoT0 = lexInfo(m[1]);
       add(infoT0[1], cnNumber(m[2]), unitOf(m[3], infoT0[2]), m.index, m[0].length, { total: true });
     }
-    re = new RegExp(TOTAL_W + '\\s*(' + NUM + ')\\s*' + UNIT + '\\s*(' + LEX_ALT + ')', 'g');
+    re = new RegExp(TOTAL_W + '[ \t]*(' + NUM + ')[ \t]*' + UNIT + '[ \t]*(' + LEX_ALT + ')', 'g');
     while ((m = re.exec(text))) {
       var infoT3 = lexInfo(m[3]);
       add(infoT3[1], cnNumber(m[1]), unitOf(m[2], infoT3[2]), m.index, m[0].length, { total: true });
     }
-    re = new RegExp(TOTAL_W + '\\s*(' + LEX_ALT + ')\\s*(' + NUM + ')\\s*' + UNIT, 'g');
+    re = new RegExp(TOTAL_W + '[ \t]*(' + LEX_ALT + ')[ \t]*(' + NUM + ')[ \t]*' + UNIT, 'g');
     while ((m = re.exec(text))) {
       var infoT4 = lexInfo(m[1]);
       add(infoT4[1], cnNumber(m[2]), unitOf(m[3], infoT4[2]), m.index, m[0].length, { total: true });
     }
-    re = new RegExp('(' + LEX_ALT + ')\\s*[，,、]?\\s*' + EACH_W + '\\s*(' + NUM + ')\\s*' + UNIT, 'g');
+    re = new RegExp('(' + LEX_ALT + ')[ \t]*[，,、]?[ \t]*' + EACH_W + '[ \t]*(' + NUM + ')[ \t]*' + UNIT, 'g');
     while ((m = re.exec(text))) {
       var infoE0 = lexInfo(m[1]);
       add(infoE0[1], cnNumber(m[2]), unitOf(m[3], infoE0[2]), m.index, m[0].length);
     }
-    re = new RegExp(EACH_W + '\\s*(' + LEX_ALT + ')\\s*(' + NUM + ')\\s*' + UNIT, 'g');
+    re = new RegExp(EACH_W + '[ \t]*(' + LEX_ALT + ')[ \t]*(' + NUM + ')[ \t]*' + UNIT, 'g');
     while ((m = re.exec(text))) {
       var infoE1 = lexInfo(m[1]);
       add(infoE1[1], cnNumber(m[2]), unitOf(m[3], infoE1[2]), m.index, m[0].length);
@@ -191,24 +191,24 @@
     // 夫妻+至尊/一对一+补财库 词序不定：至尊夫妻补财库18桶、夫妻至尊补财库18桶、
     // 至尊补财库夫妻18桶、补财库一对一夫妻18桶等，都是两人合单只算一次，类别按至尊>一对一>正常
     var BCK = '(?:补财库|補財庫)', YDY = '(?:一对一|一對一)';
-    re = new RegExp('(?:至尊\\s*夫妻\\s*' + BCK + '|夫妻\\s*至尊\\s*' + BCK + '|至尊\\s*' + BCK + '\\s*夫妻|' +
-      BCK + '\\s*夫妻\\s*至尊|' + BCK + '\\s*至尊\\s*夫妻|夫妻\\s*' + BCK + '\\s*至尊)\\s*(' + NUM + ')\\s*桶金?', 'g');
+    re = new RegExp('(?:至尊[ \t]*夫妻[ \t]*' + BCK + '|夫妻[ \t]*至尊[ \t]*' + BCK + '|至尊[ \t]*' + BCK + '[ \t]*夫妻|' +
+      BCK + '[ \t]*夫妻[ \t]*至尊|' + BCK + '[ \t]*至尊[ \t]*夫妻|夫妻[ \t]*' + BCK + '[ \t]*至尊)[ \t]*(' + NUM + ')[ \t]*桶金?', 'g');
     while ((m = re.exec(text))) add('至尊补财库', cnNumber(m[1]), '桶', m.index, m[0].length, { couple: true, summary: true });
-    re = new RegExp('(?:' + YDY + '\\s*夫妻\\s*' + BCK + '|' + BCK + '\\s*' + YDY + '\\s*夫妻|' + YDY + '\\s*' + BCK + '\\s*夫妻|' +
-      '夫妻\\s*' + YDY + '\\s*' + BCK + '|' + BCK + '\\s*夫妻\\s*' + YDY + '|夫妻\\s*' + BCK + '\\s*' + YDY + ')\\s*(' + NUM + ')\\s*桶金?', 'g');
+    re = new RegExp('(?:' + YDY + '[ \t]*夫妻[ \t]*' + BCK + '|' + BCK + '[ \t]*' + YDY + '[ \t]*夫妻|' + YDY + '[ \t]*' + BCK + '[ \t]*夫妻|' +
+      '夫妻[ \t]*' + YDY + '[ \t]*' + BCK + '|' + BCK + '[ \t]*夫妻[ \t]*' + YDY + '|夫妻[ \t]*' + BCK + '[ \t]*' + YDY + ')[ \t]*(' + NUM + ')[ \t]*桶金?', 'g');
     while ((m = re.exec(text))) add('普通一对一补财库', cnNumber(m[1]), '桶', m.index, m[0].length, { couple: true, summary: true });
     // 补财库至尊（至尊写在后面）：补财库至尊18桶/补财库至尊
-    re = new RegExp(BCK + '\\s*至尊\\s*(?:(' + NUM + ')\\s*(桶金|桶|份))?', 'g');
+    re = new RegExp(BCK + '[ \t]*至尊[ \t]*(?:[×xX*✖][ \t]*)?(?:(' + NUM + ')[ \t]*(桶金|桶|份))?', 'g');
     while ((m = re.exec(text))) add('至尊补财库', m[1] ? cnNumber(m[1]) : 1,
       m[2] && m[2].indexOf('桶') === 0 ? '桶' : '份', m.index, m[0].length);
     // 至尊N桶金（没写补财库，桶金即补财库）：至尊18桶金=至尊补财库18桶
-    re = new RegExp('至尊\\s*(' + NUM + ')\\s*桶金?', 'g');
+    re = new RegExp('至尊[ \t]*(' + NUM + ')[ \t]*桶金?', 'g');
     while ((m = re.exec(text))) add('至尊补财库', cnNumber(m[1]), '桶', m.index, m[0].length);
     // N桶健康桶：十八桶健康桶=健康桶18桶，不再多算18单桶
-    re = new RegExp('(' + NUM + ')\\s*桶\\s*健康桶', 'g');
+    re = new RegExp('(' + NUM + ')[ \t]*桶[ \t]*健康桶', 'g');
     while ((m = re.exec(text))) add('健康桶', cnNumber(m[1]), '桶', m.index, m[0].length);
     // N神符（没写份数）：18神符=18神符1份，品名里的数字不丢
-    re = new RegExp('(' + NUM + ')\\s*神符(?!\\s*(?:' + NUM + ')\\s*份)', 'g');
+    re = new RegExp('(' + NUM + ')[ \t]*神符(?![ \t]*(?:' + NUM + ')[ \t]*份)', 'g');
     while ((m = re.exec(text))) {
       var pnB = cnNumber(m[1]);
       add((pnB != null ? pnB : m[1]) + '神符', 1, '份', m.index, m[0].length);
@@ -216,92 +216,92 @@
     // 补财库分三类（价格不同）：明确写“一对一”=普通一对一补财库，
     // 明确写“至尊”=至尊补财库，其余=正常补财库，汇总分开不混。
     // N份至尊/一对一补财库：份数在前
-    re = new RegExp('(' + NUM + ')\\s*份\\s*至尊\\s*(?:(?:一对一|一對一)\\s*)?(?:补财库|補財庫)', 'g');
+    re = new RegExp('(' + NUM + ')[ \t]*份[ \t]*至尊[ \t]*(?:(?:一对一|一對一)[ \t]*)?(?:补财库|補財庫)', 'g');
     while ((m = re.exec(text))) add('至尊补财库', cnNumber(m[1]), '份', m.index, m[0].length);
-    re = new RegExp('(' + NUM + ')\\s*份\\s*(?:普通\\s*)?(?:一对一|一對一)\\s*(?:补财库|補財庫)', 'g');
+    re = new RegExp('(' + NUM + ')[ \t]*份[ \t]*(?:普通[ \t]*)?(?:一对一|一對一)[ \t]*(?:补财库|補財庫)', 'g');
     while ((m = re.exec(text))) add('普通一对一补财库', cnNumber(m[1]), '份', m.index, m[0].length, { couple: true });
     // 至尊补财库（可带桶数，含 N桶至尊补财库、至尊一对一补财库，至尊优先）
-    re = new RegExp('(' + NUM + ')\\s*桶金?\\s*至尊\\s*(?:(?:一对一|一對一)\\s*)?(?:补财库|補財庫)', 'g');
+    re = new RegExp('(' + NUM + ')[ \t]*桶金?[ \t]*至尊[ \t]*(?:(?:一对一|一對一)[ \t]*)?(?:补财库|補財庫)', 'g');
     while ((m = re.exec(text))) add('至尊补财库', cnNumber(m[1]), '桶', m.index, m[0].length);
-    re = new RegExp('至尊\\s*(?:(?:一对一|一對一)\\s*)?(?:补财库|補財庫)\\s*(?:(' + NUM + ')\\s*(桶金|桶|份))?', 'g');
+    re = new RegExp('至尊[ \t]*(?:(?:一对一|一對一)[ \t]*)?(?:补财库|補財庫)[ \t]*(?:[×xX*✖][ \t]*)?(?:(' + NUM + ')[ \t]*(桶金|桶|份))?', 'g');
     while ((m = re.exec(text))) add('至尊补财库', m[1] ? cnNumber(m[1]) : 1,
       m[2] && m[2].indexOf('桶') === 0 ? '桶' : '份', m.index, m[0].length);
     // 一对一夫妻补财库N桶金：普通一对一，两人合单
-    re = new RegExp('(?:一对一|一對一)\\s*夫妻\\s*(?:补财库|補財庫)\\s*(' + NUM + ')\\s*桶金?', 'g');
+    re = new RegExp('(?:一对一|一對一)[ \t]*夫妻[ \t]*(?:补财库|補財庫)[ \t]*(' + NUM + ')[ \t]*桶金?', 'g');
     while ((m = re.exec(text))) add('普通一对一补财库', cnNumber(m[1]), '桶', m.index, m[0].length, { couple: true, summary: true });
     // 夫妻补财库N桶金 / 补财库夫妻N桶金（没写一对一）：正常补财库，两人合单
-    re = new RegExp('夫妻\\s*(?:补财库|補財庫)\\s*(' + NUM + ')\\s*桶金?|(?:补财库|補財庫)\\s*夫妻\\s*(' + NUM + ')\\s*桶金?', 'g');
+    re = new RegExp('夫妻[ \t]*(?:补财库|補財庫)[ \t]*(' + NUM + ')[ \t]*桶金?|(?:补财库|補財庫)[ \t]*夫妻[ \t]*(' + NUM + ')[ \t]*桶金?', 'g');
     while ((m = re.exec(text))) add('正常补财库', cnNumber(m[1] || m[2]), '桶', m.index, m[0].length, { couple: true, summary: true });
     // N桶一对一补财库：108桶一对一补财库=普通一对一108桶，每条单独算
-    re = new RegExp('(' + NUM + ')\\s*桶\\s*(?:一对一|一對一)\\s*(?:补财库|補財庫)', 'g');
+    re = new RegExp('(' + NUM + ')[ \t]*桶[ \t]*(?:一对一|一對一)[ \t]*(?:补财库|補財庫)', 'g');
     while ((m = re.exec(text))) add('普通一对一补财库', cnNumber(m[1]), '桶', m.index, m[0].length, { couple: true });
     // 一对一补财库N桶/份、补财库一对一N桶/份、普通一对一补财库
-    re = new RegExp('(?:普通\\s*)?(?:一对一|一對一)\\s*(?:补财库|補財庫)\\s*(?:(' + NUM + ')\\s*(桶金|桶|份))?|(?:补财库|補財庫)\\s*(?:一对一|一對一)\\s*(?:(' + NUM + ')\\s*(桶金|桶|份))?', 'g');
+    re = new RegExp('(?:普通[ \t]*)?(?:一对一|一對一)[ \t]*(?:补财库|補財庫)[ \t]*(?:[×xX*✖][ \t]*)?(?:(' + NUM + ')[ \t]*(桶金|桶|份))?|(?:补财库|補財庫)[ \t]*(?:一对一|一對一)[ \t]*(?:[×xX*✖][ \t]*)?(?:(' + NUM + ')[ \t]*(桶金|桶|份))?', 'g');
     while ((m = re.exec(text))) {
       var oq = m[1] || m[3], ou = m[2] || m[4];
       add('普通一对一补财库', oq ? cnNumber(oq) : 1,
         ou && ou.indexOf('桶') === 0 ? '桶' : '份', m.index, m[0].length, { couple: true });
     }
     // N桶一对一（没写补财库）：十八桶=18单
-    re = new RegExp('(' + NUM + ')\\s*桶\\s*(?:一对一|一對一)', 'g');
+    re = new RegExp('(' + NUM + ')[ \t]*桶[ \t]*(?:一对一|一對一)', 'g');
     while ((m = re.exec(text))) add('普通一对一补财库', cnNumber(m[1]), '桶', m.index, m[0].length, { couple: true, bareBucket: true });
     // 补财库N桶金/N桶、N桶补财库（没写一对一/至尊）：正常补财库
-    re = new RegExp('(?:补财库|補財庫)金?\\s*(' + NUM + ')\\s*桶金?', 'g');
+    re = new RegExp('(?:补财库|補財庫)金?[ \t]*(?:[×xX*✖][ \t]*)?(' + NUM + ')[ \t]*桶金?', 'g');
     while ((m = re.exec(text))) add('正常补财库', cnNumber(m[1]), '桶', m.index, m[0].length);
-    re = new RegExp('(' + NUM + ')\\s*桶金?\\s*(?:补财库|補財庫)', 'g');
+    re = new RegExp('(' + NUM + ')[ \t]*桶金?[ \t]*(?:补财库|補財庫)', 'g');
     while ((m = re.exec(text))) add('正常补财库', cnNumber(m[1]), '桶', m.index, m[0].length);
     // 一对一N桶（没写补财库）：与十八桶一对一一致，算一对一N单，两人合单
-    re = new RegExp('(?:普通\\s*)?' + YDY + '\\s*(?:夫妻\\s*)?[，,]?\\s*(' + NUM + ')\\s*桶(?!金)', 'g');
+    re = new RegExp('(?:普通[ \t]*)?' + YDY + '[ \t]*(?:夫妻[ \t]*)?[，,]?[ \t]*(' + NUM + ')[ \t]*桶(?!金)', 'g');
     while ((m = re.exec(text))) add('普通一对一补财库', cnNumber(m[1]), '桶', m.index, m[0].length, { couple: true, bareBucket: true });
-    re = new RegExp('夫妻\\s*' + YDY + '\\s*(' + NUM + ')\\s*桶(?!金)', 'g');
+    re = new RegExp('夫妻[ \t]*' + YDY + '[ \t]*(' + NUM + ')[ \t]*桶(?!金)', 'g');
     while ((m = re.exec(text))) add('普通一对一补财库', cnNumber(m[1]), '桶', m.index, m[0].length, { couple: true, bareBucket: true });
     // 夫妻N桶（没写项目）：两人合单只算一次，不按人数翻倍
-    re = new RegExp('夫妻\\s*[，,]?\\s*(' + NUM + ')\\s*桶金?', 'g');
+    re = new RegExp('夫妻[ \t]*[，,]?[ \t]*(' + NUM + ')[ \t]*桶金?', 'g');
     while ((m = re.exec(text))) add('正常补财库', cnNumber(m[1]), '桶', m.index, m[0].length, { couple: true, summary: true, bareBucket: true });
     // 18神符3份：18 是品名一部分，3份是数量（先认，避免被通用项目数量抢走）
-    re = new RegExp('(' + NUM + ')\\s*神符\\s*(' + NUM + ')\\s*份', 'g');
+    re = new RegExp('(' + NUM + ')[ \t]*神符[ \t]*(' + NUM + ')[ \t]*份', 'g');
     while ((m = re.exec(text))) {
       var pn = cnNumber(m[1]);
       add((pn != null ? pn : m[1]) + '神符', cnNumber(m[2]), '份', m.index, m[0].length);
     }
     // 共N份：几个人合起来总共N份，只算一次（total 标记，分配时不按人数翻倍）
-    re = new RegExp('(' + LEX_ALT + ')\\s*[，,、]?\\s*(?:一共|共|总共|總共|合计|合計)\\s*(' + NUM + ')\\s*(份|桶金|桶|瓶|盏|盞|场|場|条|條)', 'g');
+    re = new RegExp('(' + LEX_ALT + ')[ \t]*[，,、]?[ \t]*(?:一共|共|总共|總共|合计|合計)[ \t]*(' + NUM + ')[ \t]*(份|桶金|桶|瓶|盏|盞|场|場|条|條)', 'g');
     while ((m = re.exec(text))) {
       var infoT = lexInfo(m[1]);
       add(infoT[1], cnNumber(m[2]), unitOf(m[3], infoT[2]), m.index, m[0].length, { total: true });
     }
-    re = new RegExp('(?:一共|共|总共|總共|合计|合計)\\s*(' + NUM + ')\\s*(份|桶金|桶|瓶|盏|盞|场|場|条|條)\\s*(' + LEX_ALT + ')', 'g');
+    re = new RegExp('(?:一共|共|总共|總共|合计|合計)[ \t]*(' + NUM + ')[ \t]*(份|桶金|桶|瓶|盏|盞|场|場|条|條)[ \t]*(' + LEX_ALT + ')', 'g');
     while ((m = re.exec(text))) {
       var infoT2 = lexInfo(m[3]);
       add(infoT2[1], cnNumber(m[1]), unitOf(m[2], infoT2[2]), m.index, m[0].length, { total: true });
     }
     // 项目各N份/每人N份：一组项目下面多个人时每人这个数量
-    re = new RegExp('(' + LEX_ALT + ')\\s*[，,、]?\\s*(?:各|每人|每位)\\s*(' + NUM + ')\\s*(份|桶金|桶|瓶|盏|盞|场|場|条|條)', 'g');
+    re = new RegExp('(' + LEX_ALT + ')[ \t]*[，,、]?[ \t]*(?:各|每人|每位)[ \t]*(' + NUM + ')[ \t]*(份|桶金|桶|瓶|盏|盞|场|場|条|條)', 'g');
     while ((m = re.exec(text))) {
       var info0 = lexInfo(m[1]);
       add(info0[1], cnNumber(m[2]), unitOf(m[3], info0[2]), m.index, m[0].length);
     }
     // N份+项目：5份加强学业符、18份开财门、3盏供灯（要在通用 N桶 之前认，
     // 否则“健康桶2桶”的2桶会被通用规则先抢走）
-    re = new RegExp('(' + NUM + ')\\s*(份|瓶|盏|盞|场|場|条|條)\\s*(' + LEX_ALT + ')', 'g');
+    re = new RegExp('(' + NUM + ')[ \t]*(份|瓶|盏|盞|场|場|条|條)[ \t]*(' + LEX_ALT + ')', 'g');
     while ((m = re.exec(text))) {
       var info1 = lexInfo(m[3]);
       add(info1[1], cnNumber(m[1]), unitOf(m[2], info1[2]), m.index, m[0].length);
     }
     // 项目+N份/桶：加强学业符5份、健康桶2桶、小孩学业符*2份、供灯3盏、超度2场
-    re = new RegExp('(' + LEX_ALT + ')\\s*[*x×✖]?\\s*(' + NUM + ')\\s*(份|瓶|桶金|桶|个|單|单|张|張|根|套|盏|盞|场|場|条|條)', 'g');
+    re = new RegExp('(' + LEX_ALT + ')[ \t]*[*x×✖]?[ \t]*(' + NUM + ')[ \t]*(份|瓶|桶金|桶|个|單|单|张|張|根|套|盏|盞|场|場|条|條)', 'g');
     while ((m = re.exec(text))) {
       var info2 = lexInfo(m[1]);
       add(info2[1], cnNumber(m[2]), unitOf(m[3], info2[2]), m.index, m[0].length);
     }
     // 项目×N（没写单位）：化太岁×2
-    re = new RegExp('(' + LEX_ALT + ')\\s*(?:✖️|✖|×|✕|\\*)\\s*(' + NUM + ')(?![\\d年月日号岁])', 'g');
+    re = new RegExp('(' + LEX_ALT + ')[ \t]*(?:✖️|✖|×|✕|\\*|x|X)[ \t]*(' + NUM + ')(?![\\d年月日号岁])', 'g');
     while ((m = re.exec(text))) {
       var info3 = lexInfo(m[1]);
       add(info3[1], cnNumber(m[2]), info3[2], m.index, m[0].length);
     }
     // 项目后裸数字：化太岁3（不跟年月日，避免误认生日；三位数多半是价格599，只算1份）
-    re = new RegExp('(' + LEX_ALT + ')\\s*(\\d{1,3})(?![\\d年月日号岁:：元块.])', 'g');
+    re = new RegExp('(' + LEX_ALT + ')[ \t]*(\\d{1,3})(?![\\d年月日号岁:：元块.])', 'g');
     while ((m = re.exec(text))) {
       var info4 = lexInfo(m[1]);
       var bareN = parseInt(m[2], 10);
@@ -309,33 +309,33 @@
       else add(info4[1], bareN, info4[2], m.index, m[0].length);
     }
     // N桶金（分项写法，项目名可能继承汇总行，见 parseEntry）
-    re = new RegExp('(' + NUM + ')\\s*桶金', 'g');
+    re = new RegExp('(' + NUM + ')[ \t]*桶金', 'g');
     while ((m = re.exec(text))) add('正常补财库', cnNumber(m[1]), '桶', m.index, m[0].length, { subitem: true, bareBucket: true });
     // N桶：十八桶=18单
-    re = new RegExp('(' + NUM + ')\\s*桶', 'g');
+    re = new RegExp('(' + NUM + ')[ \t]*桶', 'g');
     while ((m = re.exec(text))) add('正常补财库', cnNumber(m[1]), '桶', m.index, m[0].length, { bareBucket: true });
     // N方接贵人：8方接贵人=贵人8份
-    re = new RegExp('(' + NUM + ')\\s*方\\s*接(?:贵人|貴人)(?:\\s*(' + NUM + ')\\s*份)?', 'g');
+    re = new RegExp('(' + NUM + ')[ \t]*方[ \t]*接(?:贵人|貴人)(?:[ \t]*(' + NUM + ')[ \t]*份)?', 'g');
     while ((m = re.exec(text))) {
       var bb = cnNumber(m[1]), mmul = m[2] ? cnNumber(m[2]) : 1;
       if (bb != null && mmul != null) add('贵人', bb * mmul, '份', m.index, m[0].length);
     }
     // 接N方贵人 / N方贵人（可带倍数份）：接一方=1、接4方=4、接8方=8、四方贵人=4
-    re = new RegExp('接?\\s*(' + NUM + ')\\s*方\\s*(?:贵人|貴人)(?:\\s*(' + NUM + ')\\s*份)?', 'g');
+    re = new RegExp('接?[ \t]*(' + NUM + ')[ \t]*方[ \t]*(?:贵人|貴人)(?:[ \t]*(' + NUM + ')[ \t]*份)?', 'g');
     while ((m = re.exec(text))) {
       var base = cnNumber(m[1]), mul = m[2] ? cnNumber(m[2]) : 1;
       if (base != null && mul != null) add('贵人', base * mul, '份', m.index, m[0].length);
     }
     // 贵人N方：贵人八方=8
-    re = new RegExp('(?:贵人|貴人)\\s*(' + NUM + ')\\s*方(?:\\s*(' + NUM + ')\\s*份)?', 'g');
+    re = new RegExp('(?:贵人|貴人)[ \t]*(' + NUM + ')[ \t]*方(?:[ \t]*(' + NUM + ')[ \t]*份)?', 'g');
     while ((m = re.exec(text))) {
       var b2 = cnNumber(m[1]), mu2 = m[2] ? cnNumber(m[2]) : 1;
       if (b2 != null && mu2 != null) add('贵人', b2 * mu2, '份', m.index, m[0].length);
     }
     // 接贵人 / 贵人N份 / 裸贵人
-    re = new RegExp('接(?:贵人|貴人)(?:\\s*(' + NUM + ')\\s*份)?', 'g');
+    re = new RegExp('接(?:贵人|貴人)(?:[ \t]*(' + NUM + ')[ \t]*份)?', 'g');
     while ((m = re.exec(text))) add('贵人', m[1] ? cnNumber(m[1]) : 1, '份', m.index, m[0].length);
-    re = new RegExp('(?:贵人|貴人)\\s*(' + NUM + ')\\s*(?:份)?', 'g');
+    re = new RegExp('(?:贵人|貴人)[ \t]*(' + NUM + ')[ \t]*(?:份)?', 'g');
     while ((m = re.exec(text))) add('贵人', cnNumber(m[1]), '份', m.index, m[0].length);
     re = /(?:贵人|貴人)/g;
     while ((m = re.exec(text))) add('贵人', 1, '份', m.index, m[0].length);
@@ -693,7 +693,12 @@
       // 聊天问句（健康是清水吗/这个多少钱吗）：不是订单，整行丢弃不报错
       if (!lineDate && /[吗么][？?。]?$/.test(line)) return;
       // 闲聊/备注/汇总行整行丢弃（返图/转单/清水备注/贵人8消灾3汇总）
-      if ((isChatLine(line) || isSummaryLine(line)) && !/删.*重复|重复.*删/.test(line)) return;
+      // 但“消灾符，谢谢/麻烦了”这种项目行只带客套话，不能连项目一起丢
+      var chatOnlyPolite = lineProj &&
+        /(麻烦|麻煩|谢谢|謝謝|好的|收到|好嘞)/.test(line) &&
+        !/(返图|返圖|转单|轉單|已转|清水|没有生日|沒有生日|写地址|寫地址|安排|anpai|转了|轉了|写好了|來不及|来不及|你们返|你們返|@)/.test(line);
+      if ((isChatLine(line) || isSummaryLine(line)) && !chatOnlyPolite &&
+          !/删.*重复|重复.*删/.test(line)) return;
       // 无生日只有地址的单保留：姓名+性别/生肖+地址
       var lineAddrPerson = !lineDate &&
         /^[\u4e00-\u9fa5]{2,4}[，,、\s]*[男女][，,、\s]*[鼠牛虎兔龙龍蛇马馬羊猴鸡雞狗猪豬]?[，,、\s]/.test(line) &&
@@ -965,6 +970,22 @@
     return result;
   }
 
+  // 纯项目条目（消灾符/至尊补财库×3桶/化凶星+消灾符）：没有姓名日期，
+  // 必须归同客户最近一个人（前一个，或等后一个），绝不单独生成无名条。
+  // 18神符这类数量口径待确认的仍单独报核对，不走这里。
+  function pureProjectsOf(entry) {
+    var t = (entry || '').trim();
+    if (!t || hasDate(t)) return null;
+    if (/^(都是|全部都是|全部|每人都是|个个都是|都)\s*/.test(t)) return null;
+    if (CANCEL_RE.test(t) || CHANGE_RE.test(t)) return null;
+    if (isSummaryLine(t)) return null;
+    var projects = applyCancelChange(entry, scanProjects(entry));
+    if (!projects.length) return null;
+    if (projects.some(function (p) { return /神符$/.test(p.project); })) return null;
+    if (findNameNoDate(entry, projects).length) return null;
+    return projects;
+  }
+
   function parseEntry(customer, entry, records, report) {
     var scanned = scanProjects(entry);
     var projects = applyCancelChange(entry, scanned);
@@ -1222,8 +1243,53 @@
       }
       mergedMsgs.push({ customer: msg.customer, body: msg.body });
     });
+    // 纯项目条归人：记住每个客户最近一个人；项目在人前面时先排队，
+    // 等同客户下一个人出现再归他。中间夹闲聊/汇总/别的客户消息都不中断，
+    // 不同客户不串。整批都没有这个客户的人时才保留合单+核对提醒。
+    var lastPersonByCustomer = Object.create(null);
+    var pendingProjByCustomer = Object.create(null);
+    function noteAndFlush(start, fallbackCustomer) {
+      var slice = records.slice(start);
+      var persons = [];
+      slice.forEach(function (r) {
+        if (r.person && r.person !== '合单' && persons.indexOf(r.person) < 0) {
+          persons.push(r.person);
+        }
+      });
+      if (!persons.length) return;
+      var queue = pendingProjByCustomer[fallbackCustomer || ''];
+      if (queue && queue.length) {
+        var first = persons[0];
+        var firstRec = slice.filter(function (r) { return r.person === first; })[0];
+        // 下一个人没写项目（只有“其他”）：排队的项目就是他的，撤掉“其他”
+        if (slice.filter(function (r) { return r.person === first; })
+            .every(function (r) { return r.project === '其他' || r.project === '待确认'; })) {
+          for (var i = records.length - 1; i >= start; i--) {
+            if (records[i].person === first &&
+                (records[i].project === '其他' || records[i].project === '待确认')) {
+              records.splice(i, 1);
+            }
+          }
+        }
+        queue.forEach(function (p) {
+          records.push({ customer: firstRec ? firstRec.customer : (fallbackCustomer || ''),
+            person: first, project: p.project, qty: p.qty, unit: p.unit });
+        });
+        delete pendingProjByCustomer[fallbackCustomer || ''];
+      }
+      slice.forEach(function (r) {
+        if (r.person && r.person !== '合单') {
+          lastPersonByCustomer[r.customer || ''] = r.person;
+        }
+      });
+      lastPersonByCustomer[fallbackCustomer || ''] = persons[persons.length - 1];
+    }
     mergedMsgs.forEach(function (msg) {
-      if (parseGroupedMessage(msg, records, report)) return;
+      var groupedStart = records.length;
+      if (parseGroupedMessage(msg, records, report)) {
+        noteAndFlush(groupedStart, msg.customer || '');
+        return;
+      }
       var msgStart = records.length;
       var pendingAll = null; // “都是X”在前面：后面同消息无项目的人也算 X
       splitEntries(msg.body, report).forEach(function (entry) {
@@ -1291,9 +1357,32 @@
               });
             });
             if (allMatch) pendingAll = allProjects;
+            noteAndFlush(msgStart, msg.customer || '');
             return;
           }
           if (allMatch && allProjects.length) { pendingAll = allProjects; return; }
+        }
+        // 纯项目条（消灾符/学业符/化凶星/补财库9桶金…单独成条）：
+        // 归同客户最近一个人；前面还没有人就排队等下一个人，不生成无名条
+        var pureProjects = pureProjectsOf(entry);
+        if (pureProjects) {
+          var custKey = msg.customer || '';
+          var ownerPerson = lastPersonByCustomer[custKey];
+          if (ownerPerson) {
+            pureProjects.forEach(function (p) {
+              records.push({ customer: custKey, person: ownerPerson,
+                project: p.project, qty: p.qty, unit: p.unit });
+            });
+            entryHistory.push({ start: entryStart, end: records.length });
+          } else {
+            var queue2 = pendingProjByCustomer[custKey] ||
+              (pendingProjByCustomer[custKey] = []);
+            pureProjects.forEach(function (p) {
+              queue2.push({ project: p.project, qty: p.qty, unit: p.unit,
+                entry: entry.split('\n')[0] });
+            });
+          }
+          return;
         }
         parseEntry(msg.customer, entry, records, report);
         // “都是X”在前面：这一条没项目的人补 X
@@ -1310,9 +1399,18 @@
             }
           }
         }
+        noteAndFlush(entryStart, msg.customer || '');
         if (records.length > entryStart) {
           entryHistory.push({ start: entryStart, end: records.length });
         }
+      });
+    });
+    // 排队的纯项目到最后也没等到同客户的人：保留合单并提醒核对，不串给别的客户
+    Object.keys(pendingProjByCustomer).forEach(function (custKey) {
+      pendingProjByCustomer[custKey].forEach(function (p) {
+        if (report) report.unrecognized.push(p.entry + '（没认出姓名）');
+        records.push({ customer: custKey, person: '合单',
+          project: p.project, qty: p.qty, unit: p.unit });
       });
     });
     var merged = [], seen = Object.create(null);
