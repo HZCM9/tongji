@@ -354,6 +354,8 @@
         .slice(0, 8).map(function (r) { return r.name + r.qty; }).join('、') +
       (pendingBatch.upgraded
         ? '\n这批旧版算过，已用新版自动重算；选「替换」只算新结果。' : '') +
+      (pendingBatch.unrecognized && pendingBatch.unrecognized.length
+        ? '\n这批有 ' + pendingBatch.unrecognized.length + ' 条没认全，选完看下面黄色框核对。' : '') +
       (sameCustomer && !pendingBatch.upgraded ? '\n和旧记录有同客户，如果这批是同一批的后半段，选「追加」。' : '');
     document.getElementById('batchModal').classList.remove('hidden');
     // 没选之前汇总还是旧的，明说，免得抄走旧汇总以为新版没生效（v3.61）
@@ -361,6 +363,21 @@
       '弹窗里选「替换」只算这批，选「追加」旧+新一起算。没选之前，下面汇总还是旧的。';
     var btn = document.getElementById('btnBatchReplace');
     if (btn && btn.focus) btn.focus();
+  }
+  // 没认全提示（写错/属相/日期/数量核对）：识别完立刻显示，不等弹窗选择，
+  // 有提示时停在提示处，不自动滚走（v3.63 恢复：之前粘贴后滚到表格按钮，
+  // 提示在上面被滚过去了，看起来像提示没了）
+  function showUnrecognized(list) {
+    var box = document.getElementById('unrecBox');
+    if (!box) return false;
+    if (list && list.length) {
+      document.getElementById('unrecList').innerHTML =
+        list.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('');
+      box.classList.remove('hidden');
+      return true;
+    }
+    box.classList.add('hidden');
+    return false;
   }
   function commitBatch(mode) {
     var batch = pendingBatch;
@@ -457,13 +474,15 @@
     if (batch.upgraded && mode !== 'replace' && mode !== 'autoReplace') {
       msg.textContent += '（这批旧版算过，已用新版重算。）';
     }
-    var box = document.getElementById('unrecBox');
-    if (batch.unrecognized.length) {
-      document.getElementById('unrecList').innerHTML =
-        batch.unrecognized.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('');
-      box.classList.remove('hidden');
-    } else {
-      box.classList.add('hidden');
+    if (showUnrecognized(batch.unrecognized)) {
+      msg.textContent += ' 有 ' + batch.unrecognized.length +
+        ' 条没认全，请核对下面黄色框（写错/属相/日期都在里面）。';
+      var ub = document.getElementById('unrecBox');
+      if (ub && ub.scrollIntoView) {
+        setTimeout(function () {
+          ub.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }, 50);
+      }
     }
   }
   var btnBatchReplace = document.getElementById('btnBatchReplace');
@@ -533,6 +552,8 @@
         rawFingerprint: rawFingerprint, legacy: legacyFingerprint,
         failedChunks: failedChunks, unrecognized: result.unrecognized
       };
+      // 弹窗选替换/追加之前先把没认全提示亮出来，选完 commitBatch 会再亮一次
+      showUnrecognized(result.unrecognized);
       // 这批和旧记录重叠多少（客户+人+项目+数量，单位写法不算）：
       // 复制范围差一点指纹就对不上，靠重叠认出是同一批重粘（v3.61）。
       function overlapInfo() {
@@ -1064,6 +1085,12 @@
         pasteWasEmpty = false;
         document.getElementById('btnParse').click();
         setTimeout(function () {
+          // 有没认全提示先停在提示处看核对，没有才滚到生成表格（v3.63）
+          var ub = document.getElementById('unrecBox');
+          if (ub && !ub.classList.contains('hidden')) {
+            ub.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            return;
+          }
           var tb = document.getElementById('btnTable');
           if (tb) tb.scrollIntoView({ behavior: 'smooth', block: 'center' });
         }, 500);
@@ -1091,7 +1118,7 @@
 
 /* 版本缓存刷新：查 version.json（不走缓存），有新版自动带版本号重载，防旧缓存没认姓名 */
 (function(){
-  var APP_VERSION = "3.62";
+  var APP_VERSION = "3.63";
   window.__TONGJI_VERSION__ = APP_VERSION;
   var el = document.getElementById('appVer'); if (el) el.textContent = 'v' + APP_VERSION;
   try {
