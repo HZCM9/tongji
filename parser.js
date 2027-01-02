@@ -212,9 +212,185 @@
         if (!m || /^(姓名|性别|生肖|属相|生日|项目|客户|家庭|全家|化太岁|消灾|补财库|健康|学业|挂灯笼|灯笼)/.test(m[1])) return null;
         return m[1];
       }
+
+      // GPT建议落地：家庭共用/每人分配拆开结算、总数与每人矛盾警告、
+      // 改单事件（改成=设定、再加=追加、减少=扣减）、明确重复去重。
+      function prevNames() {
+        var names = [];
+        for (var k = out.length - 1; k >= 0; k--) {
+          var ot = out[k].trim();
+          if (/^全家共用：/.test(ot) || /^核对提醒\|/.test(ot) ||
+              DATETIME_LINE.test(ot)) break;
+          var qn = personNameOf(out[k]);
+          if (qn && names.indexOf(qn) < 0) names.unshift(qn);
+        }
+        return names;
+      }
+      function followingNames(idx) {
+        var names = [], seg = [], j = idx + 1;
+        while (j < keptLines.length) {
+          if (!keptLines[j].trim()) { seg.push(keptLines[j]); j++; continue; }
+          var pn = personNameOf(keptLines[j]);
+          if (!pn) break;
+          if (names.indexOf(pn) < 0) names.push(pn);
+          seg.push(keptLines[j]); j++;
+        }
+        return { names: names, seg: seg, next: j };
+      }
+      function normProjName(x) {
+        if (/灯笼/.test(x)) return '挂灯笼';
+        if (/蜡烛/.test(x) && !/健康蜡烛/.test(x)) return '健康蜡烛';
+        return x;
+      }
+      function sharedParse(seg) {
+        if (!/(共用|合用|共同)/.test(seg)) return null;
+        var pm = seg.match(new RegExp(PROJ));
+        if (!pm) return null;
+        var qm = seg.match(/(?:共用|合用|共同)\s*(\d+|[一二两三四五六七八九十]+)\s*(?:份|个|盏|根|组|张|套)?/) ||
+          seg.match(/(\d+|[一二两三四五六七八九十]+)\s*(?:份|个|盏|根|组|张|套)\s*(?:共用|合用)/) ||
+          seg.match(new RegExp(PROJ + '\\s*(\\d+|[一二两三四五六七八九十]+)\\s*(?:份|个|盏|根|组|张|套)'));
+        var proj = normProjName(pm[0]);
+        return { project: proj, qty: qm ? (cnNumber(qm[1]) || 1) : 1,
+          unit: /蜡烛|法蜡/.test(proj) ? '根' : '份' };
+      }
+      function eachNormalize(seg) {
+        return seg.replace(/^(?:全家|一家|家庭)\s*(?:\d+|[一二两三四五六七八九十]+)?\s*人?\s*[，,、:：]?\s*/, '')
+          .replace(/每人一个/g, '每人1份').replace(/各一个/g, '各1份')
+          .replace(/每人\s*(\d+|[一二两三四五六七八九十]+)\s*(?:个|盏)/g, '每人$1份')
+          .replace(/各\s*(\d+|[一二两三四五六七八九十]+)\s*(?:个|盏)/g, '各$1份');
+      }
+      // 改单事件：找前面最近的同项目行改数量（改成=设定、减少=扣减）
+      function adjustPrev(proj, mode, n) {
+        for (var k = out.length - 1; k >= 0; k--) {
+          var ot = out[k];
+          if (DATETIME_LINE.test(ot.trim())) break;
+          var pm = ot.match(new RegExp(PROJ));
+          if (!pm) continue;
+          if (proj && normProjName(pm[0]) !== normProjName(proj)) continue;
+          var qre = new RegExp('(' + PROJ + ')\\s*(\\d+|[一二两三四五六七八九十]+)\\s*(份|根|个|盏|组|张|套|桶)');
+          var qm = ot.match(qre);
+          var cur = qm ? (cnNumber(qm[2]) || 1) : 1;
+          var next = mode === 'set' ? n : cur - n;
+          if (next < 0) {
+            out.push('核对提醒|' + normProjName(pm[0]) + '只有' + cur +
+              '份，却说减少' + n + '份，请核对');
+            next = 0;
+          }
+          if (qm) out[k] = ot.replace(qre, '$1' + next + '$3');
+          else out[k] = ot.replace(new RegExp(PROJ), pm[0] + next + '份');
+          return true;
+        }
+        return false;
+      }
       var out = [], i = 0;
       while (i < keptLines.length) {
         var line = keptLines[i], t = line.trim();
+
+
+        // 人数变化：再加一个人只重算个人项（继承每人项目），共用项不变
+        var addPerson = t.match(/^再加一个人\s*(.+)$/);
+        if (addPerson && personNameOf(addPerson[1])) {
+          var eachProj = null;
+          for (var ak = out.length - 1; ak >= 0; ak--) {
+            if (DATETIME_LINE.test(out[ak].trim())) break;
+            if (/(每人|各人|每位)/.test(out[ak])) {
+              var apm = out[ak].match(new RegExp(PROJ));
+              if (apm) { eachProj = normProjName(apm[0]); break; }
+            }
+          }
+          out.push(addPerson[1] + (eachProj ? ' ' + eachProj : ''));
+          i++; continue;
+        }
+        // 明确说重复：删上一单（没说删的重复照旧算两份，不误杀合法重复）
+        if (/^(?:上面|刚才|刚刚|这条|这一条|那条|上一条)?\s*(?:重复了|是重复的?|重复转发|转发重复)/.test(t) ||
+            /(?:重复了|和上面一样|跟上面一样)[，,、]?\s*(?:别算|不要算|删掉|删除)/.test(t)) {
+          out.push('删 重复了'); i++; continue;
+        }
+        // 改单事件：项目改成N份=设定总量（不是再加）；减少N份=扣减
+        var setM = t.match(new RegExp('^(' + PROJ + ')\\s*(?:改成|改为|改到)\\s*(\\d+|[一二两三四五六七八九十]+)\\s*(?:份|个|盏|根)?[。！!]?$'));
+        var decM = t.match(new RegExp('^(?:(' + PROJ + ')\\s*)?(?:减少|减掉|少做|少打)\\s*(\\d+|[一二两三四五六七八九十]+)\\s*(?:份|个|盏|根)[。！!]?$'));
+        if (setM && adjustPrev(setM[1], 'set', cnNumber(setM[2]) || 0)) { i++; continue; }
+        if (decM && adjustPrev(decM[1] || null, 'dec', cnNumber(decM[2]) || 0)) { i++; continue; }
+        // 总数与每人矛盾：化太岁共3份，每人1份（4人）-> 按每人算 + 警告，不把总数当每人数量
+        var contraM = t.match(new RegExp('^(' + PROJ + ')\\s*(?:一共|总共|共)\\s*(\\d+|[一二两三四五六七八九十]+)\\s*(?:份|个|盏|根)[，,、；;\\s]*(?:每人|各人|每位)\\s*(\\d+|[一二两三四五六七八九十]+)\\s*(?:份|个|盏|根)[。！!]?$')) ||
+          t.match(new RegExp('^(?:每人|各人|每位)\\s*(\\d+|[一二两三四五六七八九十]+)\\s*(?:份|个|盏|根)\\s*(' + PROJ + ')[，,、；;\\s]*(?:一共|总共|共)\\s*(\\d+|[一二两三四五六七八九十]+)\\s*(?:份|个|盏|根)[。！!]?$'));
+        if (contraM) {
+          var cProj, cTotal, cEach;
+          if (/^(?:每人|各人|每位)/.test(t)) {
+            cEach = cnNumber(contraM[1]) || 1; cProj = contraM[2];
+            cTotal = cnNumber(contraM[3]) || 0;
+          } else {
+            cProj = contraM[1]; cTotal = cnNumber(contraM[2]) || 0;
+            cEach = cnNumber(contraM[3]) || 1;
+          }
+          var cPrev = prevNames(), cFol = followingNames(i);
+          var cPeople = cPrev.length >= 2 ? cPrev.length : cFol.names.length;
+          if (!cPeople) {
+            out.push('核对提醒|' + normProjName(cProj) + '共' + cTotal +
+              '份、每人' + cEach + '份，没写几个人，请核对');
+          } else if (cPeople * cEach !== cTotal) {
+            out.push('核对提醒|' + normProjName(cProj) + '共' + cTotal +
+              '份、每人' + cEach + '份、' + cPeople + '个人对不上，请核对');
+          }
+          out.push('每人' + cEach + '份' + normProjName(cProj));
+          i++; continue;
+        }
+        // 总量头 + 各人自带项目：化太岁一共2份 + 3人各1份 -> 按各人算，合计对不上警告
+        var totalHead = t.match(new RegExp('^(' + PROJ + ')\\s*(?:一共|总共|共)\\s*(\\d+|[一二两三四五六七八九十]+)\\s*(?:份|个|盏|根)[。！!]?$'));
+        if (totalHead) {
+          var thFol = followingNames(i);
+          var thProj = normProjName(totalHead[1]);
+          var thOwn = thFol.seg.filter(function (l) {
+            return personNameOf(l) && new RegExp(PROJ).test(l);
+          });
+          if (thFol.names.length >= 2 && thOwn.length === thFol.names.length) {
+            var thSum = 0;
+            thFol.seg.forEach(function (l) {
+              if (!personNameOf(l)) return;
+              var qm2 = l.match(new RegExp(PROJ + '\\s*(\\d+|[一二两三四五六七八九十]+)\\s*(?:份|个|盏|根)'));
+              thSum += qm2 ? (cnNumber(qm2[1]) || 1) : 1;
+            });
+            var thTotal = cnNumber(totalHead[2]) || 0;
+            if (thSum !== thTotal) {
+              out.push('核对提醒|' + thProj + '说一共' + thTotal + '份，下面' +
+                thFol.names.length + '个人合计' + thSum + '份对不上，请核对');
+            }
+            thFol.seg.forEach(function (l) { out.push(l); });
+            i = thFol.next; continue;
+          }
+        }
+        // 家庭分配：每人一份X + 共用一个Y 同行/共用单独行，共用只算一份不翻倍
+        if (/(共用|合用|共同)/.test(t) && new RegExp(PROJ).test(t) &&
+            !personNameOf(line)) {
+          var segs = t.split(/[，,、；;+＋]/).map(function (x) { return x.trim(); })
+            .filter(Boolean);
+          var sharedSegs = [], eachSegs = [], otherSegs = [];
+          segs.forEach(function (seg) {
+            if (sharedParse(seg)) sharedSegs.push(seg);
+            else if (/(每人|各人|每位)/.test(seg) && new RegExp(PROJ).test(seg)) eachSegs.push(seg);
+            else otherSegs.push(seg);
+          });
+          if (sharedSegs.length && !otherSegs.length) {
+            var aPrev = prevNames(), aFol = followingNames(i);
+            var aNames = aPrev.length >= 2 ? aPrev : aFol.names;
+            if (aNames.length >= 2) {
+              eachSegs.forEach(function (seg) { out.push(eachNormalize(seg)); });
+              if (aPrev.length < 2) aFol.seg.forEach(function (l) { out.push(l); });
+              sharedSegs.forEach(function (seg) {
+                var sp = sharedParse(seg);
+                out.push('全家共用：' + sp.project + sp.qty + sp.unit +
+                  '|' + aNames.join('、'));
+              });
+              i = aPrev.length >= 2 ? i + 1 : aFol.next;
+              continue;
+            }
+          }
+        }
+        // 每人N个/盏：数量归每人（挂灯笼每人2个=每人2份）
+        if (/(每人|各人|每位)/.test(t) && new RegExp(PROJ).test(t) &&
+            !personNameOf(line)) {
+          out.push(eachNormalize(t)); i++; continue;
+        }
         // 再加一个挂灯笼，张三，李四：一个灯笼全家共用，不是每人一个
         var addLantern = t.match(/^再加一个挂灯笼[，,、:：\s]*([\u4e00-\u9fa5]{2,4}(?:[，,、][\u4e00-\u9fa5]{2,4})+)/);
         if (addLantern) {
@@ -1563,7 +1739,8 @@
         }
         return; // 招呼行等忽略
       }
-      var startNew = false;
+      var startNew = /^全家共用：/.test(line) || /删.*重复|重复.*删/.test(line) ||
+        !!(cur && /^全家共用：/.test(cur)); // 共用标记后的人另起一条，不并进标记
       // “都是化太岁”单独成条，后面的人另起条目（跨消息时也能补前面无项目的人）
       if (cur && /^(都是|全部都是|全部|每人都是|个个都是|都)\s*/.test(cur) &&
           scanProjects(cur).length && !hasDate(cur) && lineDate) startNew = true;
@@ -2532,6 +2709,17 @@
     // 纯项目条归人：记住每个客户最近一个人；项目在人前面时先排队，
     // 等同客户下一个人出现再归他。中间夹闲聊/汇总/别的客户消息都不中断，
     // 不同客户不串。整批都没有这个客户的人时才保留合单+核对提醒。
+    // ⚠核对标记（总数矛盾等）：转成核对提醒，不进订单正文
+    mergedMsgs.forEach(function (msg) {
+      msg.body = (msg.body || '').split('\n').filter(function (l) {
+        var lt = l.trim();
+        if (/^核对提醒\|/.test(lt)) {
+          if (report) report.unrecognized.push(lt.replace(/^核对提醒\|/, ''));
+          return false;
+        }
+        return true;
+      }).join('\n');
+    });
     var lastPersonByCustomer = Object.create(null);
     var pendingProjByCustomer = Object.create(null);
     // 项目组头（化太岁：/单独一条化太岁）：后面连续无项目的人都算组头项目，
