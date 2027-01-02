@@ -88,3 +88,11 @@ body.locked main,body.locked .foolSteps,body.locked .tabbar,body.locked #imgModa
 .lock-msg{font-size:15px;line-height:1.6;min-height:24px}
 .lock-msg.err{color:#c0392b}.lock-msg.warn{color:#b25000}
 .lock-buy{display:flex;align-items:center;justify-content:center;text-decoration:none;color:#07c160;font-weight:700}
+/* 点人名展开他做了哪些项目 */
+.person-link{border:none;background:none;padding:8px 2px;margin:-8px 0;font:inherit;color:#07c160;font-weight:600;cursor:pointer;text-align:left;min-height:40px;-webkit-tap-highlight-color:transparent}
+.person-caret{font-size:12px;opacity:.7}
+.list .person-detail{display:block;background:#f7fbf8;border:1px solid #d9f0e2;border-radius:10px;padding:6px 12px;margin:0 0 10px}
+.list .person-detail-row{display:flex;justify-content:space-between;align-items:center;padding:7px 2px;border-bottom:1px dashed #e2efe6;font-size:15px}
+.list .person-detail-row:last-child{border-bottom:none}
+.person-detail-row>span{min-width:0;word-break:break-all}
+.person-detail-row>b{flex-shrink:0;margin-left:10px;color:#07c160}

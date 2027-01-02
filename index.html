@@ -7,13 +7,13 @@
 <meta name="apple-mobile-web-app-title" content="简印理单">
 <meta name="theme-color" content="#07c160">
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
-<meta name="app-version" content="3.28">
+<meta name="app-version" content="3.29">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://8787-agrlzg5nosqgz2tfor644so2ka.instabox.tech https://8787-agrnbjsw6kqcyrgvoxcwrhju3m.instabox.tech; object-src 'none'; base-uri 'none'; form-action 'none'">
 <title>简印理单</title>
-<link rel="stylesheet" href="styles.css?v=3.28">
+<link rel="stylesheet" href="styles.css?v=3.29">
 </head>
 <body class="locked">
-<header class="topbar"><h1>简印理单 <small id="appVer" style="font-size:13px;opacity:.6">v3.28</small></h1><span id="saveState" class="save-state">记录已保存</span></header>
+<header class="topbar"><h1>简印理单 <small id="appVer" style="font-size:13px;opacity:.6">v3.29</small></h1><span id="saveState" class="save-state">记录已保存</span></header>
 
 <section id="lockCard" class="card lock-card">
   <div class="lock-icon" aria-hidden="true">🔒</div>
@@ -80,7 +80,7 @@
 
   <section id="tab-detail" class="tab">
     <div class="card">
-      <strong>明细</strong>
+      <strong>明细</strong> <span class="msg">点人名看他做了哪些项目</span>
       <input id="search" class="search" type="search" placeholder="搜姓名 / 客户 / 项目" aria-label="搜索" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search">
       <div class="row">
         <button class="btn filter-btn active" data-filter="all">全部</button>
@@ -101,7 +101,7 @@
     <p id="sumFilterNote" class="msg"></p>
     <div class="card"><strong>按项目</strong><div id="sumProject" class="list"></div></div>
     <div class="card"><strong>按客户</strong><div id="sumCustomer" class="list"></div></div>
-    <div class="card"><strong>按人</strong><div id="sumPerson" class="list"></div></div>
+    <div class="card"><strong>按人</strong> <span class="msg">点人名看他做了哪些项目</span><div id="sumPerson" class="list"></div></div>
     <button id="btnTable2" class="btn primary big block">生成表格图片（转发用）</button>
   </section>
 </main>
@@ -124,10 +124,10 @@
   </div>
 </div>
 
-<script src="config.js?v=3.28"></script>
-<script src="parser.js?v=3.28"></script>
-<script src="util.js?v=3.28"></script>
-<script src="lock.js?v=3.28"></script>
-<script src="app.js?v=3.28"></script>
+<script src="config.js?v=3.29"></script>
+<script src="parser.js?v=3.29"></script>
+<script src="util.js?v=3.29"></script>
+<script src="lock.js?v=3.29"></script>
+<script src="app.js?v=3.29"></script>
 </body>
 </html>

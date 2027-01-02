@@ -11,6 +11,8 @@
   var importHistory = loadImportHistory(); // [{ids,fingerprint,legacy,addedKey}]，撤销逐批往回撤
   var filter = { mode: 'all', date: '', search: '' };
   var detailLimit = DETAIL_CAP;
+  var expandedDetail = Object.create(null); // 明细点人名展开：record id -> 1
+  var expandedPerson = Object.create(null); // 汇总按人点人名展开：person -> 1
 
   function loadBatchKeys() {
     try {
@@ -154,21 +156,45 @@
     var shown = rows.slice(0, detailLimit);
     document.getElementById('detailList').innerHTML = shown.length
       ? shown.map(function (r) {
+          var open = !!expandedDetail[r.id];
           return '<div class="detail-row"><span>' + esc(r.date || '') + ' ' +
-            esc(r.customer || '未识别客户') + ' · ' + esc(r.person) + ' · ' + esc(r.project) +
+            esc(r.customer || '未识别客户') + ' · ' +
+            personLink('detail', r.person, open, r.id) +
+            ' · ' + esc(r.project) +
             '</span><span class="qty-ctl">' +
             '<button data-act="dec" data-id="' + esc(r.id) + '">－</button>' +
             '<b>' + esc(r.qty) + esc(r.unit) + '</b>' +
             '<button data-act="inc" data-id="' + esc(r.id) + '">＋</button>' +
             '<button data-act="del" data-id="' + esc(r.id) + '" class="del">删</button>' +
-            '</span></div>';
+            '</span></div>' +
+            (open ? personDetailHtml(rows, r.person) : '');
         }).join('')
       : '<div class="empty">没有符合的记录。</div>';
     var btnAll = document.getElementById('btnShowAll');
     btnAll.classList.toggle('hidden', !(rows.length > detailLimit));
     btnAll.textContent = '显示更多明细（还有 ' + (rows.length - detailLimit) + ' 条）';
     fill('sumProject', s.byProject); fill('sumCustomer', s.byCustomer);
-    fill('sumPerson', s.byPerson);
+    fill('sumPerson', s.byPerson, rows);
+  }
+  // 点人名展开/收起：名字做成绿色按钮，带小箭头，一眼能看出能点
+  function personLink(where, person, open, id) {
+    return '<button type="button" class="person-link" data-person-toggle="' + where + '"' +
+      (id ? ' data-id="' + esc(id) + '"' : '') +
+      ' data-person="' + esc(person) + '" aria-expanded="' + (open ? 'true' : 'false') + '"' +
+      ' title="点名字看他做了哪些项目">' + esc(person) +
+      ' <span class="person-caret">' + (open ? '▾' : '▸') + '</span></button>';
+  }
+  // 展开区：这个人做了哪些项目（项目 + 客户 + 数量），按当前筛选算
+  function personDetailHtml(rows, person) {
+    var items = TongjiParser.personDetail(rows, person);
+    if (!items.length) {
+      return '<div class="person-detail"><div class="person-detail-row empty">没有项目记录。</div></div>';
+    }
+    return '<div class="person-detail">' + items.map(function (it) {
+      return '<div class="person-detail-row"><span>' + esc(it.project) +
+        ' · 客户：' + esc(it.customer) + '</span><b>' +
+        esc(it.qty) + esc(it.unit) + '</b></div>';
+    }).join('') + '</div>';
   }
   function unitBreakdown(r) {
     if (!r.units) return '';
@@ -176,11 +202,18 @@
     if (keys.length < 2) return '';
     return '（' + keys.map(function (u) { return u + r.units[u]; }).join(' + ') + '）';
   }
-  function fill(id, rows) {
+  // personRows 不为空时（汇总按人）人名可点，展开他做了哪些项目
+  function fill(id, rows, personRows) {
     var shown = rows.slice(0, DETAIL_CAP);
     var html = shown.length
       ? shown.map(function (r) {
-          return '<div><span>' + esc(r.name) + esc(unitBreakdown(r)) + '</span><b>' + esc(r.qty) + '</b></div>';
+          if (!personRows) {
+            return '<div><span>' + esc(r.name) + esc(unitBreakdown(r)) + '</span><b>' + esc(r.qty) + '</b></div>';
+          }
+          var open = !!expandedPerson[r.name];
+          return '<div><span>' + personLink('summary', r.name, open) +
+            esc(unitBreakdown(r)) + '</span><b>' + esc(r.qty) + '</b></div>' +
+            (open ? personDetailHtml(personRows, r.name) : '');
         }).join('')
       : '<div class="empty">暂无</div>';
     if (rows.length > DETAIL_CAP) {
@@ -212,8 +245,15 @@
     clearTimeout(undoTimer);
   };
 
-  // 明细单条改数量/删除
+  // 明细点人名展开/收起他做了哪些项目；汇总按人同理
   document.getElementById('detailList').addEventListener('click', function (e) {
+    var t = e.target.closest('button[data-person-toggle]');
+    if (t) {
+      if (expandedDetail[t.dataset.id]) delete expandedDetail[t.dataset.id];
+      else expandedDetail[t.dataset.id] = 1;
+      render();
+      return;
+    }
     var b = e.target.closest('button[data-act]');
     if (!b) return;
     var r = records.filter(function (x) { return x.id === b.dataset.id; })[0];
@@ -232,6 +272,13 @@
     save(); render();
   });
   document.getElementById('btnShowAll').onclick = function () { detailLimit += 500; render(); };
+  document.getElementById('sumPerson').addEventListener('click', function (e) {
+    var t = e.target.closest('button[data-person-toggle]');
+    if (!t) return;
+    if (expandedPerson[t.dataset.person]) delete expandedPerson[t.dataset.person];
+    else expandedPerson[t.dataset.person] = 1;
+    render();
+  });
 
   // 搜索 + 日期筛选
   var searchTimer = null;
@@ -358,6 +405,7 @@
     if (!confirm('确定清空全部统计记录吗？\n清空后 30 秒内可以撤销恢复，之后不能恢复。建议先备份导出。')) return;
     var snapshot = records, snapshotKeys = batchKeys, snapshotImports = importHistory;
     records = []; batchKeys = []; importHistory = [];
+    expandedDetail = Object.create(null); expandedPerson = Object.create(null);
     refreshUndoBtn();
     saveImportHistory(); saveBatchKeys(); save(); render();
     showUndo('已清空全部记录', function () {
@@ -669,7 +717,7 @@
 
 /* 版本缓存刷新：查 version.json（不走缓存），有新版自动带版本号重载，防旧缓存没认姓名 */
 (function(){
-  var APP_VERSION = "3.28";
+  var APP_VERSION = "3.29";
   window.__TONGJI_VERSION__ = APP_VERSION;
   var el = document.getElementById('appVer'); if (el) el.textContent = 'v' + APP_VERSION;
   try {

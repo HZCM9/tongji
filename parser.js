@@ -1,4 +1,4 @@
-// 统计小程序解析器：浏览器与 Node 测试共用。只含合成规则，无真实客户数据。
+// 简印理单解析器：浏览器与 Node 测试共用。只含合成规则，无真实客户数据。
 (function (root) {
   'use strict';
 
@@ -1328,6 +1328,37 @@
     return merged;
   }
 
+  // 项目名归一：桶/桶金是补财库单位不是项目名，旧记录里存的也并回补财库
+  function normalizeProject(project) {
+    if (project === '桶' || project === '桶金') return '正常补财库';
+    if (project === '一对一') return '普通一对一补财库';
+    return project;
+  }
+
+  // 一个人做了哪些项目：按 项目+客户+单位 合并数量（点人名展开用）。
+  // records 传当前筛选后的记录，展开内容与汇总口径一致。
+  function personDetail(records, person) {
+    var map = Object.create(null);
+    (records || []).forEach(function (r) {
+      if (!r || r.person !== person || !(r.qty > 0)) return;
+      var project = normalizeProject(r.project);
+      var customer = r.customer || '未识别客户';
+      var unit = r.unit || '份';
+      var k = [project, customer, unit].join('|');
+      if (!map[k]) {
+        map[k] = { project: project, customer: customer, qty: 0, unit: unit, count: 0 };
+      }
+      map[k].qty += r.qty;
+      map[k].count += 1;
+    });
+    return Object.keys(map).map(function (k) { return map[k]; })
+      .sort(function (a, b) {
+        return b.qty - a.qty ||
+          (a.project < b.project ? -1 : a.project > b.project ? 1 : 0) ||
+          (a.customer < b.customer ? -1 : a.customer > b.customer ? 1 : 0);
+      });
+  }
+
   function summarize(records) {
     function agg(keyFn) {
       // 无原型对象：项目/客户名叫 __proto__ 也不会污染汇总
@@ -1343,12 +1374,7 @@
         .sort(function (a, b) { return b.qty - a.qty; });
     }
     return {
-      // 兜底归一：桶/桶金是补财库单位不是项目名，旧记录里存的也并回补财库
-      byProject: agg(function (r) {
-        if (r.project === '桶' || r.project === '桶金') return '正常补财库';
-        if (r.project === '一对一') return '普通一对一补财库';
-        return r.project;
-      }),
+      byProject: agg(function (r) { return normalizeProject(r.project); }),
       byCustomer: agg(function (r) { return r.customer || '未识别客户'; }),
       byPerson: agg(function (r) { return r.person; }),
       totalQty: records.reduce(function (s, r) { return s + r.qty; }, 0),
@@ -1384,7 +1410,7 @@
 
   var api = {
     parseOrders: parseOrders, parseWithReport: parseWithReport,
-    summarize: summarize, cnNumber: cnNumber,
+    summarize: summarize, personDetail: personDetail, cnNumber: cnNumber,
     splitMessages: splitMessages, scanProjects: scanProjects,
     normalizeBatch: normalizeBatch, batchFingerprint: batchFingerprint,
     batchFingerprintLegacy: batchFingerprintLegacy,
