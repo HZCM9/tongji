@@ -242,6 +242,94 @@
         if (/蜡烛/.test(x) && !/健康蜡烛/.test(x)) return '健康蜡烛';
         return x;
       }
+      // 无姓名祈福汇总：X皇恩寺祈福 / 化太岁 消灾符 接贵人 / 日期，
+      // 是整批汇总标题不是订单，项目不计也不报没认出。
+      function pureProjectCount(t) {
+        var ms = t.match(new RegExp(PROJ, 'g')) || [];
+        var rest = t.replace(new RegExp(PROJ, 'g'), '')
+          .replace(/(?:\d+|[一二两三四五六七八九十]+)\s*(?:份|根|个|盏|方|桶金|桶|张|套|组)/g, '')
+          .replace(/[\s，,、；;+＋➕:：|/·🏮🙏✨]/g, '');
+        return rest === '' ? ms.length : 0;
+      }
+      function nextNonEmpty(idx) {
+        var j = idx + 1;
+        while (j < keptLines.length && !keptLines[j].trim()) j++;
+        return j < keptLines.length ? j : -1;
+      }
+      // 姓名：王小明 李小红 张小刚 一行多人名单
+      function nameListOf(line) {
+        var m = line.trim().match(/^(?:姓名|名字)\s*[:：]\s*(.+)$/);
+        if (!m) return null;
+        var tokens = m[1].trim().split(/[\s、，,]+/).filter(Boolean);
+        if (tokens.length < 2) return null;
+        if (!tokens.every(function (x) {
+          return /^[\u4e00-\u9fa5]{2,4}$/.test(x) &&
+            !/(性别|生日|出生|属相|生肖|年龄|愿望|祈愿|项目|地址|电话|全家|家人|平安|健康)/.test(x);
+        })) return null;
+        return tokens;
+      }
+      function followingList(idx) {
+        var j = nextNonEmpty(idx);
+        if (j >= 0) {
+          var nl = nameListOf(keptLines[j]);
+          if (nl) {
+            return { names: nl.slice(), next: j + 1,
+              seg: nl.map(function (n) { return '姓名：' + n; }) };
+          }
+        }
+        return followingNames(idx);
+      }
+      function prevListNames() {
+        var names = [], pendingOwnLC = false;
+        for (var k = out.length - 1; k >= 0; k--) {
+          var ot = out[k].trim();
+          if (DATETIME_LINE.test(ot) || /^[~～\-—=_*·.。\s]{3,}$/.test(ot)) break;
+          var mk = ot.match(/^全家共用：[^|]+\|(.+)$/);
+          if (mk) { // 上一个共用项的名单就是这户名单，第二个共用项接着用
+            mk[1].split('、').reverse().forEach(function (n) {
+              if (names.indexOf(n) < 0) names.unshift(n);
+            });
+            break;
+          }
+          if (/^核对提醒\|/.test(ot)) continue;
+          var nl = nameListOf(out[k]);
+          if (nl) {
+            nl.slice().reverse().forEach(function (n) {
+              if (names.indexOf(n) < 0) names.unshift(n);
+            });
+            pendingOwnLC = false;
+            continue;
+          }
+          var qn = personNameOf(out[k]);
+          if (qn) {
+            // 这人自己已经有灯笼/蜡烛了，不再并进后面这户共用名单
+            // （各人单独写全家灯笼各算、复合蜡烛各归本人）
+            if (!pendingOwnLC && !/(挂灯笼|灯笼|蜡烛)/.test(ot) &&
+                names.indexOf(qn) < 0) names.unshift(qn);
+            pendingOwnLC = false;
+            continue;
+          }
+          if (/(挂灯笼|灯笼|蜡烛)/.test(ot)) pendingOwnLC = true;
+        }
+        return names;
+      }
+      // 灯笼/蜡烛家庭行：整行只有灯笼或蜡烛（可带全家/点一个/中号/
+      // 清水寺/7天7夜/价格/祈愿尾巴），没写每人就是名单共用1，
+      // 不管名单在前在后、写没写全家。带别的项目的不走这里。
+      function lcParse(t) {
+        if (/每人|各人|每位|各一个|各一份|取消|不要/.test(t)) return null;
+        if (/化太岁|消灾|补财库|化凶星|健康符|健康桶|健康卷|学业|事业|踩小人|贵人|头香|法蜡|捐香油|捐大米|开财门|开运门/.test(t)) return null;
+        var s = t.replace(/[🏮🙏✨🌟💫#]/g, '')
+          .replace(/[，,、:：]?\s*(?:祈愿|愿望|祈求|希望|功德回向).*$/, '')
+          .replace(/清水寺|皇恩寺|大号|中号|小号|七天七夜|7天7夜|燃烧\d+天的?|\d+天\d+夜|\d+泰铢|（\d+）株|\(\d+\)株|\d+株/g, '')
+          .replace(/的\s*$/, '')
+          .replace(/健康(?=大蜡烛)/g, '').trim();
+        var m = s.match(/^(?:以上)?(?:全家福|全家人|全家|一家[一二三四五六七八九十\d]*口|一家|家庭)?[，,、:：\s]*(?:再加|加|点|共用|共)?\s*(?:(\d+|[一二两三四五六七八九十]+)\s*(?:份|根|个|盏)\s*)?(挂灯笼|灯笼|健康蜡烛|大蜡烛|蜡烛)\s*(?:(\d+|[一二两三四五六七八九十]+)\s*(?:份|根|个|盏))?\s*$/);
+        if (!m) return null;
+        var proj = /灯笼/.test(m[2]) ? '挂灯笼' : '健康蜡烛';
+        return { project: proj, qty: cnNumber(m[1] || m[3] || '1') || 1,
+          unit: proj === '健康蜡烛' ? '根' : '份' };
+      }
       function sharedParse(seg) {
         if (!/(共用|合用|共同)/.test(seg)) return null;
         var pm = seg.match(new RegExp(PROJ));
@@ -286,6 +374,87 @@
       while (i < keptLines.length) {
         var line = keptLines[i], t = line.trim();
 
+        // 无姓名祈福汇总行不计项目：祈福标题+纯项目清单(+日期)整段丢弃，
+        // 不生成合单、不报没认出；项目清单后跟真人名单的照常算（项目头）
+        if (/祈福/.test(t) && !/\d{4}/.test(t) && !personNameOf(line)) {
+          var pj = nextNonEmpty(i);
+          if (pj >= 0 && pureProjectCount(keptLines[pj].trim()) >= 2) {
+            var pk = nextNonEmpty(pj);
+            i = (pk >= 0 && /^\d{4}年\d{1,2}月\d{1,2}日$/.test(keptLines[pk].trim()))
+              ? pk + 1 : pj + 1;
+            continue;
+          }
+          if (/(寺|汇总)/.test(t) && pureProjectCount(t) === 0) { i++; continue; }
+        }
+        if (pureProjectCount(t) >= 2) {
+          var dj = nextNonEmpty(i);
+          if (dj >= 0 && /^\d{4}年\d{1,2}月\d{1,2}日$/.test(keptLines[dj].trim())) {
+            var dk = nextNonEmpty(dj);
+            if (dk < 0 || (!personNameOf(keptLines[dk]) && !nameListOf(keptLines[dk]))) {
+              i = dj + 1; continue; // 纯项目清单+日期=汇总，不是订单
+            }
+          }
+        }
+        // 灯笼/蜡烛同行名单：挂灯笼：王小明，李小红 没写每人共用1个，
+        // 写了每人一个才每人算
+        var lcSame = t.match(/^(?:再加一个|再加|加一个|加|全家|一家)?\s*(挂灯笼|灯笼|健康蜡烛|大蜡烛)\s*(每人一个|每人一根|每人一份|各一个|各一根|各一份)?\s*[:：，,、]\s*([\u4e00-\u9fa5]{2,4}(?:\s*[，,、]\s*[\u4e00-\u9fa5]{2,4})+)\s*(?:[，,、]?\s*祈愿.*)?$/);
+        if (lcSame) {
+          var lcNames = lcSame[3].split(/[，,、]/).map(function (x) { return x.trim(); })
+            .filter(function (n) { return !/(祈愿|愿望|全家|家人|平安|健康)/.test(n); });
+          var lcProj = /灯笼/.test(lcSame[1]) ? '挂灯笼' : '健康蜡烛';
+          if (lcNames.length >= 2) {
+            if (lcSame[2]) {
+              lcNames.forEach(function (n) { out.push('姓名：' + n + ' ' + lcProj); });
+            } else {
+              out.push('全家共用：' + lcProj + '1' +
+                (lcProj === '健康蜡烛' ? '根' : '份') + '|' + lcNames.join('、'));
+            }
+            i++; continue;
+          }
+        }
+        // 灯笼/蜡烛名单严格共用1：名单在后（挂灯笼🏮+姓名名单/
+        // 全家点一个中号健康蜡烛+名单）或名单在前（名单+挂灯笼祈愿/
+        // 全家点一份健康蜡烛），没写每人只算1，不按人数翻倍
+        var lc = (!/^[🧧✅]/.test(t)) ? lcParse(t) : null;
+        if (lc) {
+          var lcFol = followingList(i);
+          if (lcFol.names.length >= 2) {
+            var ej = nextNonEmpty(lcFol.next - 1);
+            var eachLine = ej >= 0 ? keptLines[ej].trim()
+              .match(/^(?:每人|各人|每位|各)\s*(\d+|[一二两三四五六七八九十]+)?\s*(?:个|根|份|盏)[。！!]?$/) : null;
+            if (eachLine) { // 名单后写每人一个：每人算，不生成假人「一个」
+              var eachQty = cnNumber(eachLine[1] || '1') || 1;
+              lcFol.names.forEach(function (n) {
+                out.push('姓名：' + n + ' ' + lc.project + eachQty + lc.unit);
+              });
+              i = ej + 1; continue;
+            }
+            lcFol.seg.forEach(function (l) { out.push(l); });
+            out.push('全家共用：' + lc.project + lc.qty + lc.unit +
+              '|' + lcFol.names.join('、'));
+            i = lcFol.next; continue;
+          }
+          var lcPrev = prevListNames();
+          if (lcPrev.length >= 2) {
+            // 祈愿/功德回向后补的家人也归这一户共用，不另算一份推测
+            var aj = i + 1, skippedWish = false;
+            while (aj < keptLines.length) {
+              var at = keptLines[aj].trim();
+              if (!at || /^(?:愿望|祈愿|功德回向|回向)\s*[:：]/.test(at)) {
+                skippedWish = skippedWish || !!at; aj++; continue;
+              }
+              break;
+            }
+            if (skippedWish && aj < keptLines.length) {
+              var an = personNameOf(keptLines[aj]);
+              if (an && lcPrev.indexOf(an) < 0 &&
+                  !new RegExp(PROJ).test(keptLines[aj])) lcPrev.push(an);
+            }
+            out.push('全家共用：' + lc.project + lc.qty + lc.unit +
+              '|' + lcPrev.join('、'));
+            i++; continue;
+          }
+        }
 
         // 人数变化：再加一个人只重算个人项（继承每人项目），共用项不变
         var addPerson = t.match(/^再加一个人\s*(.+)$/);
@@ -1098,10 +1267,10 @@
   }
   // 显式姓名：标签（姓名：/名字/客户姓名=）、愿望里夹姓名、带称呼、
   // 拼音/英文名、少数民族长名（带·或5字以上整词）。任何位置、任意分隔符都认。
-  var NAME_STOP_RE = /(项目|客户|姓名|名字|性别|生肖|属相|年龄|生日|出生|阳历|阴历|农历|阳生历|祈愿|愿望|身体|平安顺利|财运亨通|地址|电话|订单|统计|汇总|合计|其他|合单|全家|灯笼|挂灯|谢谢|麻烦|请问|多少钱)/;
+  var NAME_STOP_RE = /(项目|客户|姓名|名字|性别|生肖|属相|年龄|生日|出生|阳历|阴历|农历|阳生历|祈福|祈愿|愿望|身体|平安顺利|财运亨通|地址|电话|订单|统计|汇总|合计|其他|合单|全家|灯笼|挂灯|谢谢|麻烦|请问|多少钱)/;
   // 置信检查：姓名疑似项目词/愿望词时不硬认（认错比没认更伤），
   // 宁可没认出并提示核对。王健康这类姓名含项目字但整名不是项目词的照常认。
-  var SUSPICIOUS_NAME_RE = /^(健康|平安|财运|事业|学业|消灾|爱情|姻缘|贵人|化太岁|太岁|太岁保佑|太岁星君|健康符|消灾符|学业符|事业符|爱情符|补财库|财库|金财库|桶金|开运门|踩小人|化凶星|象神|灯笼|全家|家人|孩子|老人|合单|其他|汇总|合计|总计|订单|客户|项目|愿望|身体|顺利|亨通|谢谢|麻烦|好的|收到|请问|多少钱|统计|数量|地址|电话|清水|返图|转单)$/;
+  var SUSPICIOUS_NAME_RE = /^(健康|平安|财运|事业|学业|消灾|爱情|姻缘|贵人|化太岁|太岁|太岁保佑|太岁星君|健康符|消灾符|学业符|事业符|爱情符|补财库|财库|金财库|桶金|开运门|踩小人|化凶星|象神|灯笼|全家|家人|孩子|老人|合单|其他|汇总|合计|总计|订单|客户|项目|愿望|祈福|祈愿|身体|顺利|亨通|谢谢|麻烦|好的|收到|请问|多少钱|统计|数量|地址|电话|清水|返图|转单)$/;
   function isSuspiciousName(name) {
     if (!name) return true;
     if (SUSPICIOUS_NAME_RE.test(name)) return true;
@@ -1189,6 +1358,9 @@
     // 带称呼：张小明先生 / 李小红女士 / 王小刚老板（1字+阿姨/叔叔保留全称走通用逻辑）
     var titleRe = /(?:^|[\s，,；;。:：|/【\[(（])([\u4e00-\u9fa5]{2,4})(?:先生|女士|老板|老师|师傅|姐姐|哥哥|弟弟|妹妹|阿姨|叔叔)(?=$|[\s，,；;。:：|/】\])）]|男|女|属|屬|\d{4}\s*年|化太岁|消灾|健康|补财库)/g;
     while ((m = titleRe.exec(t))) add(m[1], m.index + m[0].indexOf(m[1]));
+    // 地址行姓名紧贴手机号：…2号楼 王小明13800000000，姓名是真人名照算
+    var phoneNameRe = /([\u4e00-\u9fa5]{2,4})(?=1[3-9]\d{9})/g;
+    while ((m = phoneNameRe.exec(t))) add(m[1], m.index);
     // 拼音/英文名：Zhang Xiaoming / John Smith / Mary-Jane Watson / ZHANG XIAOMING
     var latinRe = /(?:^|[\s，,；;。:：=|/【\[(（])((?:[A-Z][a-z]+(?:[-'][A-Z]?[a-z]+)?|[A-Z]'[A-Z][a-z]+|[A-Z]{2,})(?:\s+(?:[A-Z][a-z]+(?:[-'][A-Z]?[a-z]+)?|[A-Z]'[A-Z][a-z]+|[A-Z]{2,})){0,3})(?=$|[\s，,；;。:：|/】\])）])/g;
     while ((m = latinRe.exec(t))) {
@@ -1714,7 +1886,8 @@
         /^[\u4e00-\u9fa5]{2,4}[，,、\s]*[男女][，,、\s]*[鼠牛虎兔龙龍蛇马馬羊猴鸡雞狗猪豬]?[，,、\s]/.test(line) &&
         /(省|市|区|县|乡|镇|村|路|街|号)/.test(line);
       // 地址/电话行忽略，但同行带项目或生日的是订单，不能整行吞掉
-      if (isAddressLine(line) && !lineDate && !lineProj && !lineAddrPerson) return;
+      if (isAddressLine(line) && !lineDate && !lineProj && !lineAddrPerson &&
+          !explicitNames(line).length) return;
       // 取消/改单行要跟上一条绑在一起判断，不能当聊天行丢掉
       var lineCancelChange = CANCEL_RE.test(line) || CHANGE_RE.test(line);
       // 有人名没项目（姓名+性别/生肖，没生日没项目）也要收进来，
@@ -3254,6 +3427,22 @@
     // 不再报「没写项目」。整批一个真项目都没有时保留「其他（推测）」，
     // 等 app 跨段合并后再用整批项目补（resolveInferredProjects 可重跑）。
     resolveInferredProjects(records);
+    // 没人名不要管不统计（C. 定）：到最后还归不到真人的项目（合单/
+    // 空名/祈福假名）直接删，不进汇总也不报没认出姓名；能归到真人
+    // 的前面已经归了。共用名单里混的合单只剔掉那一段。
+    records = records.filter(function (r) {
+      var parts = String(r.person || '').split('+').filter(function (nm) {
+        return nm && nm !== '合单' && !isSuspiciousName(nm);
+      });
+      if (!parts.length) return false;
+      r.person = parts.join('+');
+      return true;
+    });
+    if (report) {
+      report.unrecognized = report.unrecognized.filter(function (x) {
+        return x.indexOf('没认出姓名') < 0;
+      });
+    }
     var merged = [], seen = Object.create(null);
     records.forEach(function (r) {
       if (!(r.qty > 0)) return; // 0份不算，也不生成待确认

@@ -972,7 +972,7 @@
 
 /* 版本缓存刷新：查 version.json（不走缓存），有新版自动带版本号重载，防旧缓存没认姓名 */
 (function(){
-  var APP_VERSION = "3.51";
+  var APP_VERSION = "3.52";
   window.__TONGJI_VERSION__ = APP_VERSION;
   var el = document.getElementById('appVer'); if (el) el.textContent = 'v' + APP_VERSION;
   try {
