@@ -196,6 +196,7 @@
       // 愿望里的健康/平安不计：全家平安健康、家人健康平安、健康快乐、
       // 身体健康、祝全家健康。复合项目（健康蜡烛/法蜡/符/桶/卷）保留不遮。
       .replace(/(?:一家人|全家|家人|大家)[ \t]*(?:平安|健康|幸福|快乐|顺遂|顺利|安康)+(?!蜡烛|法蜡|符|桶|卷|灯笼)/g, blank)
+      .replace(/(?:祈愿|祈願|愿望|願望|祈求|希望|祝愿|祝福)[ \t]*(?:身体|身體|家人|全家|大家|平安|健康|幸福|快乐|快樂|顺利|順利|安康|长寿|長壽)+/g, blank)
       .replace(/(?:身体|平安|家人|全家|大家|祝愿|祝福|祈愿|愿望|希望|诚心)[^\n，。；;+＋]{0,4}?健康(?![蜡法符桶卷])/g, blank)
       .replace(/健康(?:快乐|幸福|平安|长寿|安康|顺利|顺遂|如意|美满)/g, blank)
       .replace(/平安(?:健康|快乐|顺遂|顺利|喜乐|幸福)/g, blank)
@@ -387,12 +388,12 @@
     }
     // 复合蜡烛不拆碎：清水寺健康7天7夜大蜡烛/健康大蜡烛/象神学业小号蜡烛
     // 都是一个项目，不拆成健康+蜡烛、学业+蜡烛
-    re = /(?:清水寺|皇恩寺)?[ \t]*健康[ \t]*(?:\d+[ \t]*天[ \t]*\d*[ \t]*夜?)?[ \t]*(?:大号|中号|小号|大|中|小)?[ \t]*蜡烛/g;
-    while ((m = re.exec(text))) add('健康蜡烛', 1, '根', m.index, m[0].length);
-    re = /象神[ \t]*学业[ \t]*(?:大号|中号|小号|大|中|小)?[ \t]*(?:蜡烛|法蜡)/g;
-    while ((m = re.exec(text))) add('象神学业蜡烛', 1, '根', m.index, m[0].length);
-    re = /(?:清水寺|皇恩寺)?[ \t]*健康[ \t]*(?:大号|中号|小号|大|中|小)?[ \t]*法蜡/g;
-    while ((m = re.exec(text))) add('健康法蜡', 1, '根', m.index, m[0].length);
+    re = new RegExp('(?:清水寺|皇恩寺)?[ \\t]*健康[ \\t]*(?:\\d+[ \\t]*天[ \\t]*\\d*[ \\t]*夜?)?[ \\t]*(?:大号|中号|小号|大|中|小)?[ \\t]*蜡烛(?:[ \\t]*(' + NUM + ')[ \\t]*根)?', 'g');
+    while ((m = re.exec(text))) add('健康蜡烛', m[1] ? cnNumber(m[1]) : 1, '根', m.index, m[0].length);
+    re = new RegExp('象神[ \\t]*学业[ \\t]*(?:大号|中号|小号|大|中|小)?[ \\t]*(?:蜡烛|法蜡)(?:[ \\t]*(' + NUM + ')[ \\t]*根)?', 'g');
+    while ((m = re.exec(text))) add('象神学业蜡烛', m[1] ? cnNumber(m[1]) : 1, '根', m.index, m[0].length);
+    re = new RegExp('(?:清水寺|皇恩寺)?[ \\t]*健康[ \\t]*(?:大号|中号|小号|大|中|小)?[ \\t]*法蜡(?:[ \\t]*(' + NUM + ')[ \\t]*根)?', 'g');
+    while ((m = re.exec(text))) add('健康法蜡', m[1] ? cnNumber(m[1]) : 1, '根', m.index, m[0].length);
     // 项目（N桶金/份）：补财库（1桶金）只算1桶，不再裸项目1份+1桶双算
     re = new RegExp('(' + LEX_ALT + ')[ \t]*[（(][ \t]*(' + NUM + ')[ \t]*(桶金|桶|份|根|组|支|瓶)[ \t]*[）)]', 'g');
     while ((m = re.exec(text))) {
@@ -1242,9 +1243,10 @@
       var keep = isQtyLeadLine(line) || lineDate || lineProj || lineOilList || /姓名|名字/.test(line) || lineCancelChange || linePersonOnly || lineAttrOnly || lineAddrPerson ||
         explicitNames(line).length > 0 ||
         /删.*重复|重复.*删/.test(line) ||
-        (isPureNameLine(line) && idx + 1 < rawLines.length &&
+        (isPureNameLine(line) && ((cur && scanProjects(cur).length > 0) ||
+          (idx + 1 < rawLines.length &&
           (hasDate(rawLines[idx + 1]) || scanProjects(rawLines[idx + 1]).length > 0 ||
-           isAttrOnlyLine(rawLines[idx + 1]) || isFragmentLine(rawLines[idx + 1])));
+           isAttrOnlyLine(rawLines[idx + 1]) || isFragmentLine(rawLines[idx + 1])))));
       if (!keep) {
         // 有订单特征却没被收进条目的行，报出来让用户核对，绝不静默丢单
         if (report && looksLikeOrderLine(line) &&
@@ -2309,6 +2311,15 @@
       // 售后：取消 张小明 化太岁”撤掉前面对应的单；“不取消/继续做”恢复。
       // 带生日的整单取消走条目内逻辑，不在这里拦截
       var msgBodyTrim = (msg.body || '').trim();
+      // 同一条里先取消后不取消/继续做：恢复生效，订单照算（指令词去掉）
+      var cancelAt = msgBodyTrim.search(/(?:取消|暂缓|暫緩|先别做|先別做)/);
+      var resumeAt = msgBodyTrim.search(/(?:不取消|继续做|繼續做|照常做|恢复做)/);
+      if (cancelAt >= 0 && resumeAt > cancelAt) {
+        msg = Object.assign({}, msg, { body: msgBodyTrim
+          .replace(/不取消了?|继续做|繼續做|照常做|恢复做/g, '')
+          .replace(/取消|暂缓|暫緩|先别做|先別做/g, '') });
+        msgBodyTrim = msg.body.trim();
+      }
       if (msgBodyTrim && !hasDate(msgBodyTrim) && !/[🧧✅]/.test(msgBodyTrim)) {
         var isResume = /(不取消|继续做|继续打印|继续返|恢复打印|恢复做|接着做|接着打印|照常做|照常打|正常做)/.test(msgBodyTrim);
         var isCancelMsg = CANCEL_RE.test(msgBodyTrim) && !CHANGE_RE.test(msgBodyTrim);

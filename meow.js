@@ -6,7 +6,6 @@
   var SERVICE = 0xff00, WRITE_CHAR = 0xff02;
   var CRC_SEED = 0x35769521;
   var IMAGE_WIDTH = 384;        // 57mm 纸宽，384 点（喵喵机 App 图片格式）
-  var SEGMENT_MAX_HEIGHT = 1400; // 长图分段高度，防 App/相册截断
   var device = null, characteristic = null, connectedName = '';
 
   function isSupported() {
@@ -105,15 +104,6 @@
   }
 
 
-  // 长图分段区间：每段不超过 maxHeight，段间不重叠不丢行
-  function segmentRanges(height, maxHeight) {
-    maxHeight = maxHeight || SEGMENT_MAX_HEIGHT;
-    var ranges = [];
-    for (var y = 0; y < height; y += maxHeight) {
-      ranges.push({ y: y, height: Math.min(maxHeight, height - y) });
-    }
-    return ranges.length ? ranges : [{ y: 0, height: 0 }];
-  }
   // 纯黑白高对比二值化（无灰阶，热敏打印最清晰）
   function binarizeCanvas(canvas) {
     var x = canvas.getContext('2d');
@@ -127,16 +117,14 @@
     x.putImageData(img, 0, 0);
     return canvas;
   }
-  // 384 点宽长图切成多段（每段一张图，顺序打印）
-  function segmentCanvas(canvas, maxHeight) {
-    return segmentRanges(canvas.height, maxHeight).map(function (r) {
-      var c = document.createElement('canvas');
-      c.width = canvas.width; c.height = r.height;
-      var x = c.getContext('2d');
-      x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height);
-      x.drawImage(canvas, 0, r.y, canvas.width, r.height, 0, 0, canvas.width, r.height);
-      return binarizeCanvas(c);
-    });
+  // 一张连贯长图：不切段，整张二值化后保存/打印，喵喵机连着出纸
+  function longImageCanvas(canvas) {
+    var c = document.createElement('canvas');
+    c.width = canvas.width; c.height = canvas.height;
+    var x = c.getContext('2d');
+    x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height);
+    x.drawImage(canvas, 0, 0);
+    return binarizeCanvas(c);
   }
 
   function onDisconnected() { characteristic = null; connectedName = ''; }
@@ -189,6 +177,7 @@
     }
     return chain;
   }
+  // 蓝牙连打：一张长图一个打印任务，位图按块分包发送（序号连续），只开始/结束一次
   function printCanvas(canvas, onProgress) {
     return connect().then(function () {
       var width = detectWidth(connectedName);
@@ -209,8 +198,8 @@
     isSupported: isSupported, isIOS: isIOS, detectWidth: detectWidth,
     crc32: crc32, frame: frame, bitmapFromCanvas: bitmapFromCanvas,
     printFrames: printFrames, connect: connect, autoReconnect: autoReconnect,
-    IMAGE_WIDTH: IMAGE_WIDTH, SEGMENT_MAX_HEIGHT: SEGMENT_MAX_HEIGHT,
-    segmentRanges: segmentRanges, binarizeCanvas: binarizeCanvas, segmentCanvas: segmentCanvas,
+    IMAGE_WIDTH: IMAGE_WIDTH,
+    binarizeCanvas: binarizeCanvas, longImageCanvas: longImageCanvas,
     printCanvas: printCanvas,
     connectedName: function () { return connectedName; }
   };

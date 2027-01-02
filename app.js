@@ -703,30 +703,19 @@
   function meowSaveImage() {
     if (!filtered().length) { alert('还没有记录，先粘贴订单识别。'); return; }
     var full = textCanvas(summaryText() + '\n\n' + detailLines());
-    // 长图分段：每段 384 点宽、纯黑白，顺序保存后在喵喵机 App 里按顺序打印
-    var parts = window.TongjiMeow ? TongjiMeow.segmentCanvas(full) : [full];
-    var blobs = new Array(parts.length), left = parts.length;
-    parts.forEach(function (c, i) {
-      c.toBlob(function (b) {
-        blobs[i] = b;
-        if (--left > 0) return;
-        var files = blobs.map(function (blob, j) {
-          return new File([blob], '简印理单-喵喵机-' + (j + 1) + 'of' + parts.length + '.png',
-            { type: 'image/png' });
-        });
-        if (navigator.canShare && navigator.canShare({ files: files })) {
-          navigator.share({ files: files, title: '简印理单' }).catch(function () {});
-          meowMsg('已生成 ' + parts.length + ' 张图（57mm/384点黑白）。在分享里选“存储图像”存到相册，再打开喵喵机 App 按 1、2、3 顺序打印。');
-        } else {
-          blobs.forEach(function (blob, j) {
-            setTimeout(function () {
-              download(blob, '简印理单-喵喵机-' + (j + 1) + 'of' + parts.length + '.png');
-            }, j * 400);
-          });
-          meowMsg('已保存 ' + parts.length + ' 张图（57mm/384点黑白），打开喵喵机 App 按顺序打印。');
-        }
-      }, 'image/png');
-    });
+    // 一张长图不分段：384 点宽纯黑白，存一张到相册，喵喵机 App 选这一张连着打印
+    var img = window.TongjiMeow ? TongjiMeow.longImageCanvas(full) : full;
+    img.toBlob(function (blob) {
+      if (!blob) { meowMsg('图片生成失败，再点一次保存。'); return; }
+      var file = new File([blob], '简印理单-喵喵机.png', { type: 'image/png' });
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        navigator.share({ files: [file], title: '简印理单' }).catch(function () {});
+        meowMsg('已生成一张长图（57mm/384点黑白）。在分享里选“存储图像”存到相册，再打开喵喵机 App 选这一张连着打印。');
+      } else {
+        download(blob, '简印理单-喵喵机.png');
+        meowMsg('已保存一张长图（57mm/384点黑白），打开喵喵机 App 选这一张连着打印。');
+      }
+    }, 'image/png');
   }
   function meowPrint(kind) {
     if (!filtered().length) { alert('还没有记录，先粘贴订单识别。'); return; }
@@ -737,7 +726,7 @@
     var canvas = textCanvas(kind === 'detail' ? detailLines() : summaryText());
     meowMsg('正在连接喵喵机…第一次要在弹窗里选你的喵喵机。');
     TongjiMeow.printCanvas(canvas, function (done, total) {
-      meowMsg('正在打印… ' + done + '/' + total);
+      meowMsg('正在连着打印一张长图… ' + done + '/' + total);
     }).then(function (r) {
       meowMsg('已发送到 ' + r.name + '（' + r.width + ' 点宽）。没出纸就检查喵喵机开机、纸和蓝牙，再点打印汇总。');
     }).catch(function (e) {
@@ -866,7 +855,7 @@
 
 /* 版本缓存刷新：查 version.json（不走缓存），有新版自动带版本号重载，防旧缓存没认姓名 */
 (function(){
-  var APP_VERSION = "3.43";
+  var APP_VERSION = "3.45";
   window.__TONGJI_VERSION__ = APP_VERSION;
   var el = document.getElementById('appVer'); if (el) el.textContent = 'v' + APP_VERSION;
   try {
