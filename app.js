@@ -604,6 +604,65 @@
   // /ai-verify。发之前先脱敏：姓名换编号、客户换编号，删生日/地址/
   // 电话/群号，保留客户分组、项目、数量、性别属相。AI 修正不直接
   // 采用，弹窗人工确认；失败/超时/未配密钥不拦统计，用程序数明示。
+  // 分级策略：普通订单本地算完直接显示，AI 后台复核不阻塞；
+  // 高风险订单后台请求 AI，结果回来弹窗提示复核确认（带风险原因）。
+  // AI 客户端等待 90 秒（实测慢上游 61 秒超时+快上游 10 秒才回，
+  // 15 秒放弃必然没弹窗）；90 秒只是慢提示不放弃，晚到结果仍弹窗，
+  // 120 秒硬上限才降级程序数。API 停用/排队满立即降级不重试。
+  var AI_TIMEOUT_MS = 90000;
+  var AI_HARD_TIMEOUT_MS = 120000;
+  var AI_HIGH_RISK_PERSONS = 30; // 大批阈值（人数），本机可调
+  function aiTimeoutMs() {
+    try {
+      var v = parseInt(localStorage.getItem('tongji-ai-timeout-ms'), 10);
+      if (v > 0) return Math.min(AI_TIMEOUT_MS, v);
+    } catch (e) {}
+    return AI_TIMEOUT_MS;
+  }
+  function aiHardTimeoutMs() {
+    try {
+      var v = parseInt(localStorage.getItem('tongji-ai-hard-timeout-ms'), 10);
+      if (v > 0) return Math.min(AI_HARD_TIMEOUT_MS, v);
+    } catch (e) {}
+    return AI_HARD_TIMEOUT_MS;
+  }
+  function aiRiskPersons() {
+    try {
+      var v = parseInt(localStorage.getItem('tongji-ai-risk-persons'), 10);
+      if (v > 0) return v;
+    } catch (e) {}
+    return AI_HIGH_RISK_PERSONS;
+  }
+  // 高风险判定：黄色没认全、无品名弹窗选过、易错口径（双太岁/
+  // 补财库三类/家庭共用/按数字算）、批次总数标记与程序数不一致、
+  // 人数多的大批。返回原因数组，空数组=普通订单。
+  function aiRiskReasons(batch, prog) {
+    var reasons = [];
+    var text = String(batch.text || '');
+    if ((batch.unrecognized && batch.unrecognized.length) || batch.failedChunks)
+      reasons.push('有没认全提示');
+    if (batch.unnamedProject) reasons.push('无品名弹窗选过品名');
+    if (/双太岁|雙太歲|补财库|補財庫|一对一|家庭|每人|共用|四方贵人|贵人八方|十八桶|18\s*桶/.test(text))
+      reasons.push('含易错口径（双太岁/补财库/家庭共用等）');
+    // 批次总数标记：总计/合计/总共/一共 N、单独一行 N单、单个小计 N
+    var markers = [], m;
+    var totalRe = /(?:总计|總計|合计|合計|总共|總共|一共|共计|共計)\s*[:：]?\s*(\d+)\s*(?:单|份|根|张|套)?/g;
+    while ((m = totalRe.exec(text))) markers.push(parseInt(m[1], 10));
+    var bareRe = /^\s*(\d+)\s*单\s*$/gm;
+    while ((m = bareRe.exec(text))) markers.push(parseInt(m[1], 10));
+    var sub = text.match(/小计\s*[:：]?\s*\d+/g) || [];
+    if (sub.length === 1)
+      markers.push(parseInt(sub[0].replace(/\D/g, ''), 10));
+    if (markers.some(function (n) { return n !== prog.totalQty; }))
+      reasons.push('批次总数标记与程序数不一致');
+    var persons = {};
+    (batch.found || []).forEach(function (r) {
+      persons[(r.customer || '') + '|' + (r.person || '')] = 1;
+    });
+    if (Object.keys(persons).length >= aiRiskPersons())
+      reasons.push('大批（' + Object.keys(persons).length + '人）');
+    return reasons;
+  }
   var AI_DECISION_KEY = 'tongji-ai-decision-v1';
   function loadAiDecision(fp) {
     try {
@@ -705,12 +764,8 @@
     var modal = document.getElementById('aiConfirmModal');
     var txt = document.getElementById('aiConfirmText');
     if (!modal || !pendingAi) { applyAiCorrection(); return; }
-    txt.textContent = 'AI 复核发现和程序数不一样，差在这几项：\n' +
-      pendingAi.diffs.map(function (d) {
-        return '· ' + (d.kind === 'customer' ? '客户' : '项目') + '「' + d.name +
-          '」程序 ' + d.program + ' → AI ' + d.ai;
-      }).join('\n') + '\n合计：程序 ' + pendingAi.prog.totalQty +
-      ' → AI ' + pendingAi.corrected.totalQty + '。用哪个？';
+    txt.textContent = '程序' + pendingAi.prog.totalQty +
+      '，AI' + pendingAi.corrected.totalQty + '。用哪个？';
     modal.classList.remove('hidden');
   }
   function hideAiConfirm() {
@@ -739,11 +794,39 @@
     var prog = TongjiParser.summarize(batch.found);
     var cred = TongjiLock.credentials ? TongjiLock.credentials() : {};
     var safe = desensitizeForAi(batch.text, batch.found);
-    msg.textContent += ' AI复核中…';
+    // 分级：普通订单汇总已直接显示，AI 后台复核不阻塞；
+    // 高风险订单明示原因，AI 结果回来弹窗复核确认。
+    var riskReasons = aiRiskReasons(batch, prog);
+    var highRisk = riskReasons.length > 0;
+    var statusText = highRisk
+      ? ' 高风险订单（' + riskReasons.join('、') + '），AI复核中…'
+      : ' AI复核中（不影响看汇总）…';
+    msg.textContent += statusText;
+    var settled = false;
+    // 软超时（90 秒）：只明示还在等，不放弃、不静默，晚到仍弹窗
+    var slowText = ' AI复核中（比平时慢，回来仍会弹窗确认）…';
+    var timer = setTimeout(function () {
+      if (settled) return;
+      statusText = slowText;
+      msg.textContent = msg.textContent.replace(
+        / AI复核中（不影响看汇总）…|，AI复核中…/, function (m) {
+          return m.charAt(0) === '，' ? '，' + slowText.trim() : slowText;
+        });
+      if (msg.textContent.indexOf('AI复核中') < 0)
+        msg.textContent += slowText;
+    }, aiTimeoutMs());
+    // 硬超时（120 秒）：服务器最坏排队+4上游各20秒也该回了，才降级
+    var hardTimer = setTimeout(function () {
+      if (settled) return;
+      settled = true;
+      msg.textContent = msg.textContent.replace(statusText, '') +
+        ' AI复核超时未完成，已用程序数。';
+    }, aiHardTimeoutMs());
     TongjiLock.api('/ai-verify', {
       code: cred.code, token: cred.token, license: cred.license,
       deviceId: TongjiLock.deviceId(), ua: 'jinzhi-tongji', platform: 'web',
       text: safe.text, unnamedProject: batch.unnamedProject || '',
+      riskLevel: highRisk ? 'high' : 'normal', riskReasons: riskReasons,
       program: {
         byProject: prog.byProject.map(function (r) { return { name: r.name, qty: r.qty }; }),
         byCustomer: prog.byCustomer.map(function (r) {
@@ -752,11 +835,19 @@
         totalQty: prog.totalQty
       }
     }).then(function (r) {
+      if (settled) return;
+      settled = true; clearTimeout(timer); clearTimeout(hardTimer);
       if (!r || !r.ok || !r.corrected) {
-        msg.textContent = msg.textContent.replace(' AI复核中…', '') +
-          (r && r.error === 'ai_busy'
-            ? ' AI复核排队中，已用程序数（不用重试，下批自动复核）。'
-            : ' AI复核未完成，已用程序数。');
+        // API 停用/排队满立即降级，不重试
+        msg.textContent = msg.textContent.replace(statusText, '') +
+          (r && r.error === 'ai_disabled'
+            ? ' AI复核已停用，已用程序数。'
+            : r && r.error === 'ai_busy'
+              ? ' AI复核排队中，已用程序数（不用重试，下批自动复核）。'
+              : r && r.channel === 'user'
+                ? ' 专属通道暂时不可用（' + aiErrorKindText(r.errorKind) +
+                  '），AI复核未完成，已用程序数。'
+                : ' AI复核未完成，已用程序数。');
         return;
       }
       // AI 回的客户编号换回真名再比对/显示
@@ -773,13 +864,13 @@
       });
       if (r.agree || !diffs.length) {
         aiOverride = null; saveAiOverride(); showAiBox(); render();
-        msg.textContent = msg.textContent.replace(' AI复核中…', '') + ' AI复核一致。';
+        msg.textContent = msg.textContent.replace(statusText, '') + ' AI复核一致。';
         return;
       }
       pendingAi = { batchIds: batchIds, fingerprint: batch.fingerprint,
-        prog: prog, corrected: corrected, diffs: diffs };
+        prog: prog, corrected: corrected, diffs: diffs, riskReasons: riskReasons };
       var decided = loadAiDecision(batch.fingerprint);
-      msg.textContent = msg.textContent.replace(' AI复核中…', '');
+      msg.textContent = msg.textContent.replace(statusText, '');
       if (decided === 'ai') { applyAiCorrection(); return; }
       if (decided === 'program') {
         pendingAi = null;
@@ -789,23 +880,171 @@
       msg.textContent += ' AI 修正待确认。';
       showAiConfirm();
     }).catch(function () {
-      msg.textContent = msg.textContent.replace(' AI复核中…', '') +
+      if (settled) return;
+      settled = true; clearTimeout(timer); clearTimeout(hardTimer);
+      msg.textContent = msg.textContent.replace(statusText, '') +
         ' AI复核未完成，已用程序数。';
     });
   }
+  // 首次启动协议确认（版本更新重弹；拒绝不强制关，留在提示）
+  if (window.AgreementModal) AgreementModal.ensureFirstLaunch();
   var aiSwitch = document.getElementById('aiSwitch');
   if (aiSwitch) {
     aiSwitch.checked = aiVerifyOn;
     aiSwitch.onchange = function () {
-      aiVerifyOn = !!aiSwitch.checked;
+      var wantOn = !!aiSwitch.checked;
+      var applySwitch = function () {
+      aiVerifyOn = wantOn;
       try { localStorage.setItem(AI_SWITCH_KEY, aiVerifyOn ? '1' : '0'); } catch (e) {}
       if (!aiVerifyOn && aiOverride) {
         aiOverride = null; saveAiOverride(); showAiBox(); render();
       }
       document.getElementById('parseMsg').textContent = aiVerifyOn
-        ? 'AI 复核已开启：每批统计后自动复核，订单脱敏后发 AI（姓名换编号、删生日地址电话）。'
+        ? 'AI 复核已开启：普通订单直接出汇总、AI 后台复核不阻塞，高风险订单复核后弹窗确认；订单脱敏后发 AI（姓名换编号、删生日地址电话）。'
         : 'AI 复核已关闭：只用程序数，订单原文不发出去。';
+      };
+      if (wantOn && window.AgreementModal) {
+        aiSwitch.checked = false; // 同意前不开启
+        AgreementModal.confirmAiEnable().then(function (ok) {
+          aiSwitch.checked = !!ok;
+          if (ok) applySwitch();
+          else document.getElementById('parseMsg').textContent =
+            'AI 复核未开启：只用程序数，订单原文不发出去。';
+        });
+      } else applySwitch();
     };
+  }
+  function aiErrorKindText(kind) {
+    return { auth: 'Key 失效', balance: '余额不足', rate_limited: '被限流',
+      timeout: '超时', bad_model: '模型名不对', bad_base: '接口地址不对',
+      busy: '专属通道忙', decrypt_failed: '服务器加密未配好',
+      network: '连不上接口', server_error: '接口服务器出错',
+      bad_format: '接口返回格式不对' }[kind] || '接口出错';
+  }
+  // 用户专属 API 通道：Key 只发服务器加密保存，本机只存绑定状态
+  // （绑没绑/模型/回落开关），绝不存明文 Key。
+  var USER_API_STATE_KEY = 'tongji-user-api-state-v1';
+  function userApiCreds() {
+    var cred = (window.TongjiLock && TongjiLock.credentials)
+      ? TongjiLock.credentials() : {};
+    return { code: cred.code, token: cred.token, license: cred.license,
+      deviceId: window.TongjiLock ? TongjiLock.deviceId() : '',
+      ua: 'jinzhi-tongji', platform: 'web' };
+  }
+  function userApiMsg(t) {
+    var el = document.getElementById('userApiMsg');
+    if (el) el.textContent = t || '';
+  }
+  function renderUserApiStatus(st) {
+    var el = document.getElementById('userApiStatus');
+    if (!el) return;
+    try {
+      if (st && st.bound) localStorage.setItem(USER_API_STATE_KEY,
+        JSON.stringify({ bound: true, model: st.model || '',
+          fallbackPublic: !!st.fallbackPublic }));
+      else localStorage.removeItem(USER_API_STATE_KEY);
+    } catch (e) {}
+    if (st && st.encryptionConfigured === false) {
+      el.textContent = '服务器还没配好加密，暂时不能绑定专属 Key，先用公共通道。';
+      return;
+    }
+    el.textContent = st && st.bound
+      ? '已绑定专属通道（模型 ' + (st.model || '') + '），复核先走你自己的额度' +
+        (st.fallbackPublic ? '，失败改用公共通道。' : '，失败不串公共额度。') +
+        (st.disabled ? '（已被后台停用，暂时走公共通道）' : '')
+      : '还没绑定，用的是公共通道。';
+    var fb = document.getElementById('userApiFallback');
+    if (fb && st && st.bound) fb.checked = !!st.fallbackPublic;
+    var md = document.getElementById('userApiModel');
+    if (md && st && st.bound && !md.value) md.value = st.model || '';
+    var bs = document.getElementById('userApiBase');
+    if (bs && st && st.bound && !bs.value) bs.value = st.base || '';
+  }
+  function userApiCall(path, extra) {
+    if (!window.TongjiLock || !TongjiLock.api)
+      return Promise.reject(new Error('no_lock'));
+    var body = userApiCreds();
+    if (extra) for (var k in extra) body[k] = extra[k];
+    return TongjiLock.api(path, body);
+  }
+  function userApiErrorText(r) {
+    if (!r) return '连不上服务器，等一分钟再试。';
+    return { not_promax: '专属通道是 Pro Max 功能，先确认已激活 Pro Max。',
+      encryption_not_configured: '服务器还没配好加密，暂时不能绑定。',
+      bad_api_key: 'Key 格式不对，检查有没有多空格或漏字符。',
+      bad_base: '接口地址不对，要 https 开头的完整地址。',
+      bad_model: '模型名没填或不对。',
+      not_bound: '还没绑定，先填 Key 点绑定。',
+      user_api_disabled: '专属通道已被后台停用，联系卖家。',
+      too_many: '操作太频繁，等一分钟再试。'
+    }[r.error] || '没成功，等一分钟再试。';
+  }
+  var btnUserApiBind = document.getElementById('btnUserApiBind');
+  if (btnUserApiBind) btnUserApiBind.onclick = function () {
+    var keyEl = document.getElementById('userApiKey');
+    var key = (keyEl.value || '').trim();
+    if (!key) { userApiMsg('先粘贴你的 API Key。'); return; }
+    btnUserApiBind.disabled = true; userApiMsg('正在绑定…');
+    userApiCall('/user-api/bind', { apiKey: key,
+      base: (document.getElementById('userApiBase').value || '').trim(),
+      model: (document.getElementById('userApiModel').value || '').trim(),
+      fallbackPublic: !!document.getElementById('userApiFallback').checked
+    }).then(function (r) {
+      btnUserApiBind.disabled = false;
+      if (r && r.ok) {
+        keyEl.value = ''; // 本机不留明文 Key
+        renderUserApiStatus(r.userApi);
+        userApiMsg('绑定好了，Key 已加密存在服务器，本机没保存。点「测试 Key」验一下。');
+      } else userApiMsg(userApiErrorText(r));
+    }).catch(function () {
+      btnUserApiBind.disabled = false;
+      userApiMsg('连不上服务器，等一分钟再试。');
+    });
+  };
+  var btnUserApiTest = document.getElementById('btnUserApiTest');
+  if (btnUserApiTest) btnUserApiTest.onclick = function () {
+    var key = (document.getElementById('userApiKey').value || '').trim();
+    btnUserApiTest.disabled = true; userApiMsg('正在测试…');
+    var extra = key ? { apiKey: key,
+      base: (document.getElementById('userApiBase').value || '').trim(),
+      model: (document.getElementById('userApiModel').value || '').trim() } : null;
+    userApiCall('/user-api/test', extra).then(function (r) {
+      btnUserApiTest.disabled = false;
+      userApiMsg(r && r.ok
+        ? 'Key 能用，接口通了（' + Math.round((r.ms || 0) / 100) / 10 + ' 秒）。'
+        : 'Key 测试没过：' + (r && r.errorKind
+            ? aiErrorKindText(r.errorKind) : userApiErrorText(r)) + '。');
+    }).catch(function () {
+      btnUserApiTest.disabled = false;
+      userApiMsg('连不上服务器，等一分钟再试。');
+    });
+  };
+  var btnUserApiDelete = document.getElementById('btnUserApiDelete');
+  if (btnUserApiDelete) btnUserApiDelete.onclick = function () {
+    btnUserApiDelete.disabled = true; userApiMsg('正在删除…');
+    userApiCall('/user-api/delete').then(function (r) {
+      btnUserApiDelete.disabled = false;
+      if (r && r.ok) {
+        document.getElementById('userApiKey').value = '';
+        renderUserApiStatus(r.userApi);
+        userApiMsg('已删除绑定，服务器上的加密 Key 也删了，改用公共通道。');
+      } else userApiMsg(userApiErrorText(r));
+    }).catch(function () {
+      btnUserApiDelete.disabled = false;
+      userApiMsg('连不上服务器，等一分钟再试。');
+    });
+  };
+  var userApiBox = document.getElementById('userApiBox');
+  if (userApiBox) {
+    // 点开专属通道才查状态：AI 开关关着时不发任何 AI 相关请求
+    var userApiStatusLoaded = false;
+    userApiBox.addEventListener('toggle', function () {
+      if (!userApiBox.open || userApiStatusLoaded) return;
+      userApiStatusLoaded = true;
+      userApiCall('/user-api/status').then(function (r) {
+        if (r && r.ok) renderUserApiStatus(r.userApi);
+      }).catch(function () {});
+    });
   }
   var btnAiRestore = document.getElementById('btnAiRestore');
   if (btnAiRestore) btnAiRestore.onclick = function () {
@@ -1094,6 +1333,44 @@
         .then(function () { alert('汇总已复制，可以粘贴到微信。'); })
         .catch(function () { prompt('复制下面的汇总：', t); });
     } else prompt('复制下面的汇总：', t);
+  };
+  // 一键反馈识别错误：生成脱敏文本（版本+汇总+用户填的差在哪），
+  // 客户换编号、不含姓名生日地址电话，不自动上传，用户复制发客服。
+  function feedbackText() {
+    var ver = (document.getElementById('appVer') || {}).textContent || '';
+    var s = applyAiDelta(TongjiParser.summarize(records), records);
+    var diff = (document.getElementById('feedbackDiff') || {}).value || '';
+    var lines = ['【简印理单识别反馈】', '版本：' + ver.trim(),
+      '日期：' + today(), '合计：' + s.totalQty, '按项目：' +
+      s.byProject.map(function (r) { return r.name + ' ' + r.qty; }).join('、'),
+      '按客户：' + s.byCustomer.map(function (r, i) {
+        return '客户' + (i + 1) + ' ' + r.qty;
+      }).join('、'), '记录条数：' + records.length,
+      '差在哪：' + (diff.trim() || '（请填写）')];
+    return lines.join('\n');
+  }
+  var btnFeedback = document.getElementById('btnFeedback');
+  if (btnFeedback) btnFeedback.onclick = function () {
+    document.getElementById('feedbackText').value = feedbackText();
+    document.getElementById('feedbackModal').classList.remove('hidden');
+  };
+  var feedbackDiff = document.getElementById('feedbackDiff');
+  if (feedbackDiff) feedbackDiff.addEventListener('input', function () {
+    document.getElementById('feedbackText').value = feedbackText();
+  });
+  var btnFeedbackCopy = document.getElementById('btnFeedbackCopy');
+  if (btnFeedbackCopy) btnFeedbackCopy.onclick = function () {
+    var t = feedbackText();
+    document.getElementById('feedbackText').value = t;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(t)
+        .then(function () { alert('反馈已复制，粘贴发给客服就行。'); })
+        .catch(function () { prompt('复制下面的反馈：', t); });
+    } else prompt('复制下面的反馈：', t);
+  };
+  var btnFeedbackCancel = document.getElementById('btnFeedbackCancel');
+  if (btnFeedbackCancel) btnFeedbackCancel.onclick = function () {
+    document.getElementById('feedbackModal').classList.add('hidden');
   };
   document.getElementById('btnCsv').onclick = function () {
     // 明细 + 末尾整体汇总区（每项目总份数，与汇总页一致），按当前筛选
@@ -1529,7 +1806,7 @@
 
 /* 版本缓存刷新：查 version.json（不走缓存），有新版自动带版本号重载，防旧缓存没认姓名 */
 (function(){
-  var APP_VERSION = "3.70";
+  var APP_VERSION = "3.71";
   window.__TONGJI_VERSION__ = APP_VERSION;
   var el = document.getElementById('appVer'); if (el) el.textContent = 'v' + APP_VERSION;
   try {

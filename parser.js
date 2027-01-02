@@ -2,32 +2,66 @@
 (function (root) {
   'use strict';
 
+  // 中文数字变体表（借 cn2an/parse-chinese-number 的分工思路自实现）：
+  // 简体/繁体/大写/全角：一壹１、二贰貳弍两兩２、三叁參叄弎３、四肆４、五伍５、
+  // 六陆陸６、七柒７、八捌８、九玖９、十拾、百佰、千仟、万萬、亿億、
+  // 廿/念=20、卅=30、卌=40。乙/幺=1 只进 cnNumber 本体，不进 NUM：
+  // 乙是天干/姓名用字、念在念经/纪念里都不是数量，文本层只在明确数量语境归一
+  // （见 normalizeText 的乙/幺/念处理），免得贵人念经、王乙明被误判。
   var CN_DIGITS = { '零':0,'〇':0,'一':1,'二':2,'两':2,'兩':2,'三':3,'四':4,'五':5,'六':6,'七':7,'八':8,'九':9,
-    '壹':1,'贰':2,'貳':2,'叁':3,'參':3,'肆':4,'伍':5,'陆':6,'陸':6,'柒':7,'捌':8,'玖':9 };
+    '壹':1,'贰':2,'貳':2,'弍':2,'叁':3,'參':3,'叄':3,'弎':3,'肆':4,'伍':5,'陆':6,'陸':6,'柒':7,'捌':8,'玖':9,
+    '乙':1,'幺':1 };
   function cnNumber(s) {
     if (!s) return null;
+    s = String(s).replace(/[０-９]/g, function (c) {
+      return String.fromCharCode(c.charCodeAt(0) - 0xFEE0);
+    });
     if (/^\d+$/.test(s)) return parseInt(s, 10);
-    if (/^[廿卅卌]/.test(s)) {
-      var base = { '廿': 20, '卅': 30, '卌': 40 }[s[0]];
-      return base + (s.length > 1 ? (CN_DIGITS[s[1]] || 0) : 0);
+    // 廿/念=20、卅=30、卌=40，后面最多跟一位数字：廿三/念三=23、卅二=32
+    var pre = s.match(/^([廿念卅卌])([一二三四五六七八九壹贰貳叁參叄肆伍陆陸柒捌玖]|\d)?$/);
+    if (pre) {
+      var base = { '廿': 20, '念': 20, '卅': 30, '卌': 40 }[pre[1]];
+      return base + (pre[2] ? (CN_DIGITS[pre[2]] != null
+        ? CN_DIGITS[pre[2]] : parseInt(pre[2], 10)) : 0);
     }
-    // 通用中文数字：一百零八=108、一百一十八=118、二十三=23，含繁体兩/壹拾捌
-    if (/^[零〇一二两兩三四五六七八九壹贰貳叁參肆伍陆陸柒捌玖十拾百佰千仟]+$/.test(s)) {
-      var total = 0, section = 0, num = 0, seen = false;
-      var units = { '十': 10, '拾': 10, '百': 100, '佰': 100, '千': 1000, '仟': 1000 };
-      for (var i = 0; i < s.length; i++) {
-        var ch = s[i];
-        if (units[ch]) { section += (num || 1) * units[ch]; num = 0; seen = true; }
-        else if (CN_DIGITS[ch] != null) { num = CN_DIGITS[ch]; seen = true; }
-        else return null;
+    // 通用中文数字：一百零八=108、壹仟零捌=1008、一万二千=12000，
+    // 含繁体兩/貳/參/陸/萬、大写壹拾捌、混排拾8/2十3/１拾８（全角已转半角）
+    if (!/^[0-9零〇一二两兩三四五六七八九壹贰貳弍叁參叄弎肆伍陆陸柒捌玖乙幺十拾百佰千仟万萬亿億]+$/.test(s)) {
+      return null;
+    }
+    if (/\d\d/.test(s)) return null; // 18拾 这种多位阿拉伯混排不猜
+    var total = 0, section = 0, num = 0, seen = false;
+    var units = { '十': 10, '拾': 10, '百': 100, '佰': 100, '千': 1000, '仟': 1000 };
+    var bigUnits = { '万': 10000, '萬': 10000, '亿': 100000000, '億': 100000000 };
+    var lastUnit = Infinity, lastBig = Infinity, prevDigit = null;
+    for (var i = 0; i < s.length; i++) {
+      var ch = s[i];
+      if (units[ch]) {
+        if (units[ch] >= lastUnit) return null; // 十百/十十 位序不对不猜
+        lastUnit = units[ch];
+        section += (num || 1) * units[ch]; num = 0; prevDigit = null; seen = true;
+      } else if (bigUnits[ch]) {
+        if (bigUnits[ch] >= lastBig) return null;
+        lastBig = bigUnits[ch]; lastUnit = Infinity;
+        total += (section + num || 1) * bigUnits[ch];
+        section = 0; num = 0; prevDigit = null; seen = true;
+      } else {
+        var d = /\d/.test(ch) ? parseInt(ch, 10) : CN_DIGITS[ch];
+        if (d == null) return null;
+        if ((ch === '乙' || ch === '幺') && i > 0) return null; // 乙/幺只作首位
+        if (prevDigit != null && prevDigit !== 0) return null; // 一二三不是数量
+        num = d; prevDigit = d; seen = true;
       }
-      total = section + num;
-      return seen ? total : null;
     }
-    return null;
+    return seen ? total + section + num : null;
   }
-  var D1 = '[一二两兩三四五六七八九壹贰貳叁參肆伍陆陸柒捌玖]';
-  var NUM = '(?:\\d+|' + D1 + '[百佰][零〇一二三四五六七八九壹贰貳叁參肆伍陆陸柒捌玖十拾]*|' +
+  // D1 不含乙/幺/念（见上）；叄/弍/弎是纯数字变体，进 D1 安全
+  var D1 = '[一二两兩三四五六七八九壹贰貳弍叁參叄弎肆伍陆陸柒捌玖]';
+  var DTAIL = '[零〇一二两兩三四五六七八九壹贰貳弍叁參叄弎肆伍陆陸柒捌玖十拾百佰]';
+  // NUM：阿拉伯/混排（1拾8、拾8、廿3）、千仟/百佰复合与裸用（壹仟零捌、佰、仟）、
+  // 十拾、廿卅卌、单字。念不在内（念经守卫），文本层先把念三份归一成23份。
+  var NUM = '(?:\\d+[十拾]\\d?|[十拾]\\d|[廿卅卌]\\d|\\d+|' +
+    D1 + '?[千仟]' + DTAIL + '*|' + D1 + '?[百佰]' + DTAIL + '*|' +
     D1 + '?[十拾]' + D1 + '?|[廿卅卌]' + D1 + '?|' + D1 + ')';
   // 全角数字/字母转半角，粘贴时常见
   function normalizeText(s) {
@@ -79,11 +113,81 @@
       }
       return c;
     });
-    // 中文数字年份：一九六一年 -> 1961年（农历生日），姓名不再被年份抢走
-    u = u.replace(/[零〇一二三四五六七八九]{4}年/g, function (m) {
-      var d = { '零':'0','〇':'0','一':'1','二':'2','三':'3','四':'4','五':'5','六':'6','七':'7','八':'8','九':'9' };
-      return m.slice(0, 4).split('').map(function (c) { return d[c]; }).join('') + '年';
+    // 中文数字变体数量归一（合成规则）：只在明确数量语境动手，
+    // 姓名/天干/生日/生肖/斤两重量/拾取动词都不碰（守卫在前）。
+    var VU = '(?:桶金|份|桶|根|个(?!人)|個|盏|盞|组|組|支|套|张|張|单|單|袋|盒|包|瓶|' +
+      '条|條|道|枚|场|場|尊|串|件|只|隻|块|塊|本|卷|座|碗|盘|盤|碟|杯|次|遍|回|箱|' +
+      '挂|掛|片|束|封|页|頁|粒|颗|顆|股|扇|盆|炷|柱|炉|爐|锭|錠|沓|叠|疊|捆|扎)';
+    var PROJ_Q = '(?:化太岁|消灾符|消灾|化凶星|补财库|補財庫|至尊|一对一|一對一|接贵人|' +
+      '贵人|貴人|踩小人|健康|学业|學業|事业|事業|挂灯笼|掛燈籠|灯笼|燈籠|开运门|開運門|' +
+      '开财门|開財門|金砖|法蜡|法蠟|头香|吸财星|好运红绳|捐香油|捐大米|拜象神|守财|现场单)';
+    // 重量/词组守卫的右界：句尾/分隔/项目/重量名词；不含裸空格，
+    // 免得王千金 女、王二两 女 这类姓名被抹掉
+    var W_END = '(?:$|[，,、；;。．\\n]|\\s*(?:' + PROJ_Q + '|蜡烛|金|银|茶|酒|肉))';
+    u = u
+      // 斤两重量不是数量：半斤八两/两斤半/二两/两两 只在重量语境抹掉，
+      // 三斤/五两等既有弱单位计数不动；两份/两桶照常是数量2
+      .replace(/半斤八两/g, ' ')
+      .replace(new RegExp('(?:两|兩)斤半?(?=' + W_END + ')', 'gm'), ' ')
+      .replace(new RegExp('(?:二|两|兩)(?:两|兩)(?=' + W_END + ')', 'gm'), ' ')
+      // 拾取/拾起/拾金不昧是动词不是拾=10：化太岁拾取3份 -> 化太岁3份
+      .replace(/拾(?:取|起|到|回|得|遗|遺)/g, ' ')
+      .replace(new RegExp('拾金(?=不昧|$|[，,、；;。．\\n]|\\s*' + PROJ_Q + ')', 'gm'), ' ')
+      // 千金/百金是词不是1000/100+金单位（王千金+生日、千金砖不碰）
+      .replace(new RegExp('(?:千|仟|百|佰)金(?=小姐|$|[，,、；;。．\\n]|\\s*' +
+        PROJ_Q + ')', 'gm'), ' ')
+      // 念=20 只认数量语境：念三份/念份/念三桶/念方贵人/念三化太岁/×念三；
+      // 念经/纪念/想念/念珠/念三日（日期）都不动
+      .replace(new RegExp('(?<![纪念想怀悼一二三四五六七八九十百千])念' +
+        '([一二三四五六七八九壹贰貳叁參叄肆伍陆陸柒捌玖]|\\d)' +
+        '(?=\\s*(?:' + VU + '|方\\s*(?:贵人|貴人)|[×xX*✖]|' + PROJ_Q + '))', 'g'),
+        function (m, d) {
+          return String(20 + (CN_DIGITS[d] != null ? CN_DIGITS[d] : parseInt(d, 10)));
+        })
+      .replace(new RegExp('(?<![纪念想怀悼一二三四五六七八九十百千])念' +
+        '(?=\\s*(?:' + VU + '|方\\s*(?:贵人|貴人)))', 'g'), '20')
+      .replace(/(?<=[×xX*✖]\s*)念([一二三四五六七八九]|\d)?(?![\u4e00-\u9fa5])/g,
+        function (m, d) {
+          return String(20 + (d ? (CN_DIGITS[d] != null ? CN_DIGITS[d] : parseInt(d, 10)) : 0));
+        })
+      // 贵人念三/贵人念 裸数量（同贵人拾捌=18）；贵人念经不碰
+      .replace(/(?<=(?:贵人|貴人)\s*)念([一二三四五六七八九]|\d)?(?![\u4e00-\u9fa5])/g,
+        function (m, d) {
+          return String(20 + (d ? (CN_DIGITS[d] != null ? CN_DIGITS[d] : parseInt(d, 10)) : 0));
+        })
+      // 乙/幺=1 只认复合数量：乙拾八份/乙佰份/幺拾份/乙×化太岁/×乙；
+      // 乙木/乙丑年/乙方/王乙明/客户乙/乙组/乙个 都不动（乙份本身默认1已对）
+      .replace(new RegExp('[乙幺](?=(?:[十拾百佰千仟]' +
+        '[零〇一二两兩三四五六七八九壹贰貳叁參叄肆伍陆陸柒捌玖十拾]*\\s*(?:' + VU +
+        '|方\\s*(?:贵人|貴人))))', 'g'), '一')
+      .replace(new RegExp('[乙幺](?=\\s*[×xX*✖]\\s*' + PROJ_Q + ')', 'g'), '一')
+      .replace(/(?<=[×xX*✖]\s*)[乙幺](?![\u4e00-\u9fa5])/g, '一')
+      // 含变体字的中文数字复合+单位统一成阿拉伯：壹拾捌份->18份、佰份->100份、
+      // 廿三份->23份，好让后面只认简体/阿拉伯的旧模式也吃得到。
+      // 标准写法（一份/一个/十八桶/一千零八份）不动：旧模式对它们有专门语义
+      // （全家一个、又一份、一套头香、至尊…十八桶），NUM 本体已能认。
+      // 单位表故意不含对/双/方/天/日/金/两/斤：一对一、四方贵人、十八神符、
+      // 三天内、拾金、斤两重量都不被这步改动。
+      .replace(new RegExp('[零〇一二两兩三四五六七八九壹贰貳弍叁參叄弎肆伍陆陸柒捌玖' +
+        '十拾百佰千仟廿卅卌]+(?=\\s*' + VU + ')', 'g'), function (m) {
+        if (!/[壹贰貳弍叁參叄弎肆伍陆陸柒捌玖拾佰仟廿卅卌兩]/.test(m)) return m;
+        var n = cnNumber(m);
+        return n != null && n > 0 ? String(n) : m;
+      });
+    // 中文数字年份：一九六一年/壹玖玖零年 -> 1961/1990年（农历生日），姓名不再被年份抢走
+    u = u.replace(/[零〇一二三四五六七八九壹贰貳叁參叄肆伍陆陸柒捌玖]{4}年/g, function (m) {
+      return m.slice(0, 4).split('').map(function (c) { return CN_DIGITS[c]; }).join('') + '年';
     });
+    // 大写/繁体月日：1990年陆月贰拾壹日/1990年六月念三日 -> 1990年6月21/23日，
+    // 生日变体不进数量、不成假人；只动含变体字的，标准一月二日保持既有行为，
+    // 月/日越界不猜
+    u = u.replace(/(\d{4}年)([零〇一二两兩三四五六七八九壹贰貳叁參叄肆伍陆陸柒捌玖十拾]+)月([零〇一二两兩三四五六七八九壹贰貳叁參叄肆伍陆陸柒捌玖十拾廿念卅]+)日/g,
+      function (m, y, mo, da) {
+        if (!/[壹贰貳叁參叄肆伍陆陸柒捌玖拾兩念]/.test(mo + da)) return m;
+        var mn = cnNumber(mo), dn = cnNumber(da);
+        return mn >= 1 && mn <= 12 && dn >= 1 && dn <= 31
+          ? y + mn + '月' + dn + '日' : m;
+      });
     u = u
       // 姓名全拼/阳历生辰标签归一，标签词不当姓名
       .replace(/^\s*\d+\.\s*[鼠牛虎兔龙蛇马羊猴鸡狗猪]\s*[:：]\s*/gm, '')
@@ -193,6 +297,7 @@
       .replace(/生于(?=\d{4})/g, '生日：')
       .replace(/本命年([鼠牛虎兔龙蛇马羊猴鸡狗猪])/g, '属$1')
       .replace(/月廿([一二三四五六七八九])日/g, '月二十$1日').replace(/月廿日/g, '月二十日')
+      .replace(/月念([一二三四五六七八九])日/g, '月二十$1日').replace(/月念日/g, '月二十日')
       .replace(/月卅([一二三四五六七八九])日/g, '月三十$1日').replace(/月卅日/g, '月三十日')
       // 不是化太岁，是消灾符：被否定的项目不算
       .replace(new RegExp('不是\\s*' + PROJ + '\\s*[，,、]?\\s*是', 'g'), '')
@@ -214,10 +319,13 @@
       .replace(/(\d)[ \t]+挂灯笼/g, '$1 灯笼')
       // 蜡烛类写份也算根数：健康蜡烛2份=2根
       .replace(/(健康蜡烛|象神学业蜡烛|健康法蜡|法蜡)\s*(\d+|[一二两三四五六七八九十]+)\s*份/g, '$1$2根')
-      // 阿拉伯月+中文日：1990年6月二十一日 -> 6月21日，免得月二十一成假人
-      .replace(/(\d{1,2}月)([一二三四五六七八九十]+)日/g, function (m, a, b) {
-        var n = cnNumber(b); return n != null ? a + n + '日' : m;
-      })
+      // 阿拉伯月+中文日：1990年6月二十一日/6月念三日/6月贰拾壹日 -> 6月21/23日，
+      // 免得月二十一/月念成假人；日数越界不猜
+      .replace(/(\d{1,2}月)([一二三四五六七八九壹贰貳叁參叄肆伍陆陸柒捌玖十拾廿念卅]+)日/g,
+        function (m, a, b) {
+          var n = cnNumber(b);
+          return n != null && n >= 1 && n <= 31 ? a + n + '日' : m;
+        })
       // 分组标签写法：✅家庭：王小明… / 🧧项目：化太岁
       .replace(/^✅\s*家庭\s*[:：]\s*/gm, '')
       .replace(/🧧\s*项目\s*[:：]\s*/g, '')
@@ -2367,7 +2475,7 @@
   // 指纹带版本号：升级后同一批重粘指纹不同，防叠加自动放行用新版重算，
   // 不再被旧版指纹挡住留旧汇总；同版本内重复粘仍挡。旧版无版本指纹
   // 等于 batchFingerprintRaw，app 靠它认出「旧版算过、这次是重算」。
-  var PARSER_VERSION = '3.70';
+  var PARSER_VERSION = '3.71';
   function batchFingerprintRaw(text) { return fingerprintOf(normalizeBatch(text)); }
   function batchFingerprint(text) {
     return PARSER_VERSION + '|' + batchFingerprintRaw(text);

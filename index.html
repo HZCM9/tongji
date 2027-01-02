@@ -7,13 +7,13 @@
 <meta name="apple-mobile-web-app-title" content="简印理单">
 <meta name="theme-color" content="#07c160">
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
-<meta name="app-version" content="3.70">
+<meta name="app-version" content="3.71">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://8787-agrlzg5nosqgz2tfor644so2ka.instabox.tech https://8787-agrnbjsw6kqcyrgvoxcwrhju3m.instabox.tech; object-src 'none'; base-uri 'none'; form-action 'none'">
 <title>简印理单</title>
-<link rel="stylesheet" href="styles.css?v=3.70">
+<link rel="stylesheet" href="styles.css?v=3.71">
 </head>
 <body class="locked">
-<header class="topbar"><h1>简印理单 <small id="appVer" style="font-size:13px;opacity:.6">v3.70</small></h1><span id="saveState" class="save-state">记录已保存</span></header>
+<header class="topbar"><h1>简印理单 <small id="appVer" style="font-size:13px;opacity:.6">v3.71</small></h1><span id="saveState" class="save-state">记录已保存</span></header>
 
 <section id="lockCard" class="card lock-card">
   <div class="lock-icon" aria-hidden="true">🔒</div>
@@ -44,6 +44,26 @@
         <span class="ai-switch-text"><strong>AI 复核</strong><small>开启后订单脱敏后发 AI 复核（姓名换编号、删生日地址电话），修正先弹窗确认；关闭只用程序数。</small></span>
         <input id="aiSwitch" class="ai-switch" type="checkbox" role="switch" aria-label="AI 复核开关">
       </label>
+      <details id="userApiBox" class="user-api-box">
+        <summary><strong>专属 API 通道（可选）</strong><small>支持绑定用户自己的 API Key，使用独立额度和专属通道，减少公共 API 限流影响。Key 只加密存在服务器，本机不存明文。</small></summary>
+        <p id="userApiStatus" class="msg">还没绑定，用的是公共通道。</p>
+        <label class="label" for="userApiBase">接口地址（base URL）</label>
+        <input id="userApiBase" type="url" placeholder="https://你的接口地址/v1" autocomplete="off" autocapitalize="off" spellcheck="false">
+        <label class="label" for="userApiModel">模型名</label>
+        <input id="userApiModel" type="text" placeholder="模型名" autocomplete="off" autocapitalize="off" spellcheck="false">
+        <label class="label" for="userApiKey">你的 API Key</label>
+        <input id="userApiKey" type="password" placeholder="粘贴 Key，绑定后本机不保存" autocomplete="off" autocapitalize="off" spellcheck="false">
+        <label class="ai-switch-row" for="userApiFallback">
+          <span class="ai-switch-text"><strong>专属失败时改用公共通道</strong><small>默认关：只用你自己的额度，不串公共额度。开了才在专属失败时回落公共。</small></span>
+          <input id="userApiFallback" class="ai-switch" type="checkbox" role="switch" aria-label="专属失败回落公共">
+        </label>
+        <div class="row">
+          <button id="btnUserApiBind" class="btn primary" type="button">绑定/修改</button>
+          <button id="btnUserApiTest" class="btn" type="button">测试 Key</button>
+          <button id="btnUserApiDelete" class="btn" type="button">删除绑定</button>
+        </div>
+        <p id="userApiMsg" class="msg"></p>
+      </details>
       <p id="parseMsg" class="msg"></p>
       <div id="aiBox" class="unrec hidden">
         <p id="aiBoxText"></p>
@@ -73,6 +93,7 @@
         <button id="btnCopy" class="btn">复制汇总</button>
         <button id="btnCsv" class="btn">导出表格文件</button>
       </div>
+      <button id="btnFeedback" class="btn block" type="button">识别错了？一键反馈</button>
       <div class="row">
         <button id="btnBackup" class="btn">备份导出</button>
         <button id="btnRestore" class="btn">备份导入</button>
@@ -129,10 +150,21 @@
 
 <div id="aiConfirmModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="aiConfirmTitle">
   <div class="modal-box">
-    <strong id="aiConfirmTitle" style="font-size:19px">AI 修正，用不用？</strong>
+    <strong id="aiConfirmTitle" style="font-size:19px">AI算的不一样</strong>
     <p id="aiConfirmText" class="msg" style="font-size:16px;line-height:1.6;color:#333;white-space:pre-line"></p>
-    <button id="btnAiUse" class="btn primary big block" type="button">用AI修正</button>
-    <button id="btnAiKeep" class="btn big block" type="button">用程序数</button>
+    <button id="btnAiUse" class="btn primary big block" type="button">用AI的</button>
+    <button id="btnAiKeep" class="btn big block" type="button">用程序的</button>
+  </div>
+</div>
+
+<div id="feedbackModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="feedbackTitle">
+  <div class="modal-box">
+    <strong id="feedbackTitle" style="font-size:19px">识别错了，反馈一下</strong>
+    <p class="msg">下面是脱敏反馈（不含姓名生日地址电话），写清差在哪，复制发给客服。不会自动上传。</p>
+    <textarea id="feedbackDiff" rows="3" placeholder="差在哪？如：化太岁少了2份，应该是71" aria-label="差在哪" style="width:100%;border:1px solid #ddd;border-radius:10px;padding:12px;font-size:16px"></textarea>
+    <textarea id="feedbackText" rows="8" readonly aria-label="反馈文本" style="width:100%;border:1px solid #ddd;border-radius:10px;padding:12px;font-size:14px;margin-top:10px"></textarea>
+    <button id="btnFeedbackCopy" class="btn primary big block" type="button">复制反馈文本</button>
+    <button id="btnFeedbackCancel" class="btn block" type="button">取消</button>
   </div>
 </div>
 
@@ -184,11 +216,12 @@
   </div>
 </div>
 
-<script src="config.js?v=3.70"></script>
-<script src="parser.js?v=3.70"></script>
-<script src="util.js?v=3.70"></script>
-<script src="lock.js?v=3.70"></script>
-<script src="meow.js?v=3.70"></script>
-<script src="app.js?v=3.70"></script>
+<script src="config.js?v=3.71"></script>
+<script src="parser.js?v=3.71"></script>
+<script src="util.js?v=3.71"></script>
+<script src="lock.js?v=3.71"></script>
+<script src="agreement.js?v=3.71"></script>
+<script src="meow.js?v=3.71"></script>
+<script src="app.js?v=3.71"></script>
 </body>
 </html>

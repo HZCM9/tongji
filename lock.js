@@ -208,7 +208,7 @@ function verifyLicense(token,devId,pubHex){
   var _apiDownUntil = {};
   function _apiOnce(base, path, body, method) {
     var ctl = window.AbortController ? new AbortController() : null;
-    var timer = ctl ? setTimeout(function () { ctl.abort(); }, path === "/ai-verify" ? 70000 : 9000) : null;
+    var timer = ctl ? setTimeout(function () { ctl.abort(); }, path === "/ai-verify" ? 120000 : 9000) : null;
     return fetch(base + path, {
       method: method || "POST", headers: { "Content-Type": "application/json" },
       credentials: "omit", referrerPolicy: "no-referrer", redirect: "error",
@@ -225,7 +225,9 @@ function verifyLicense(token,devId,pubHex){
     }).catch(function (e) { if (timer) clearTimeout(timer); throw e; });
   }
   function api(path, body, method, onlyBase) {
-    if (["/config", "/activate", "/heartbeat", "/ai-verify"].indexOf(path) < 0)
+    if (["/config", "/activate", "/heartbeat", "/ai-verify",
+        "/user-api/status", "/user-api/bind", "/user-api/delete",
+        "/user-api/test", "/agreement/consent", "/device/challenge"].indexOf(path) < 0)
       return Promise.reject(new Error("bad_path"));
     var bases;
     if (onlyBase) bases = API_BASES.indexOf(onlyBase) >= 0 ? [onlyBase] : [];
@@ -251,6 +253,9 @@ function verifyLicense(token,devId,pubHex){
         return j;
       }).catch(function (e) {
         _apiDownUntil[bases[i]] = Date.now() + 60000;
+        // AI 复核已等满 120 秒才 abort：不再切副服重等一轮（防重复
+        // 调用+晚到结果被丢），直接降级；连不上（非 abort）才切副服。
+        if (path === "/ai-verify" && e && e.name === "AbortError") throw e;
         if (i + 1 < bases.length) return attempt(i + 1, retried);
         if (safeRetry && !retried && bases.length > 1 && !onlyBase)
           return attempt(0, true);
@@ -280,6 +285,51 @@ function verifyLicense(token,devId,pubHex){
     return false;
   }
 
+  // 设备挑战：本机生成 Ed25519 密钥对，私钥只存 localStorage；
+  // 激活绑定公钥，心跳签一次性挑战。浏览器不支持则跳过（旧兼容）。
+  function _hex(buf) { return Array.prototype.map.call(new Uint8Array(buf),
+    function (x) { return ("0" + x.toString(16)).slice(-2); }).join(""); }
+  function _unhex(h) { var a = new Uint8Array(h.length / 2);
+    for (var i = 0; i < a.length; i++) a[i] = parseInt(h.substr(i * 2, 2), 16);
+    return a; }
+  function deviceKey() {
+    if (!window.crypto || !crypto.subtle) return Promise.resolve(null);
+    var saved = lsGet("jinzhi_devkey");
+    var imp = saved ? crypto.subtle.importKey("jwk", JSON.parse(saved),
+        { name: "Ed25519" }, true, ["sign"])
+      : crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])
+        .then(function (kp) {
+          return crypto.subtle.exportKey("jwk", kp.privateKey).then(function (j) {
+            lsSet("jinzhi_devkey", JSON.stringify(j)); return kp.privateKey; });
+        });
+    return imp.then(function (priv) {
+      return crypto.subtle.exportKey("jwk", priv).then(function (j) {
+        var x = j.x.replace(/-/g, "+").replace(/_/g, "/");
+        var bin = atob(x + "==".slice(0, (4 - x.length % 4) % 4));
+        var pub = ""; for (var i = 0; i < bin.length; i++)
+          pub += ("0" + bin.charCodeAt(i).toString(16)).slice(-2);
+        return { priv: priv, pubHex: pub };
+      });
+    }).catch(function () { return null; });
+  }
+  function withChallenge(body) {
+    return deviceKey().then(function (dk) {
+      if (!dk) return body;
+      return api("/device/challenge", { deviceId: body.deviceId })
+        .then(function (ch) {
+          if (!ch.ok || !ch.nonce) return body;
+          var msg = new TextEncoder().encode(
+            "jinzhi-device-challenge:v1:" + body.deviceId + ":" + ch.nonce);
+          return crypto.subtle.sign({ name: "Ed25519" }, dk.priv, msg)
+            .then(function (sig) {
+              body.challengeId = ch.challengeId;
+              body.challengeSig = _hex(sig);
+              body.devicePubKey = dk.pubHex;
+              return body;
+            });
+        }).catch(function () { return body; });
+    });
+  }
   function heartbeat() {
     var code = lsGet("jinzhi_code"), token = lsGet("jinzhi_token");
     if (!code || !token) return Promise.resolve(false);
@@ -289,7 +339,10 @@ function verifyLicense(token,devId,pubHex){
       var lb = licenseBase();
       if (!retried && lb && r && r._apiBase && r._apiBase !== lb &&
           ["bad_token", "bad_code", "device_limit", "revoked"].indexOf(r.error) >= 0) {
-        return api("/heartbeat", body, "POST", lb)
+        var retryBody = Object.assign({}, body);
+        delete retryBody.challengeId; delete retryBody.challengeSig;
+        return withChallenge(retryBody).then(function (b3) {
+          return api("/heartbeat", b3, "POST", lb); })
           .then(function (r2) { return handle(r2, true); })
           .catch(function () { return false; });
       }
@@ -305,8 +358,9 @@ function verifyLicense(token,devId,pubHex){
       }
       return false;
     };
-    return api("/heartbeat", body)
-      .then(function (r) { return handle(r, false); })
+    return withChallenge(body).then(function (b2) {
+      return api("/heartbeat", b2);
+    }).then(function (r) { return handle(r, false); })
       .catch(function () { return false; });
   }
 
@@ -331,7 +385,8 @@ function verifyLicense(token,devId,pubHex){
     };
     btn.disabled = true;
     msg("正在联网验证并绑定本设备…", "");
-    api("/activate", { code: code, deviceId: deviceId(), ua: "jinzhi-tongji", platform: "web" })
+    withChallenge({ code: code, deviceId: deviceId(), ua: "jinzhi-tongji", platform: "web" })
+    .then(function (ab) { return api("/activate", ab); })
     .then(function (r) {
       btn.disabled = false;
       if (r.ok && r.license && storeLicense(r.license, r._apiBase)) {
