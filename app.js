@@ -308,71 +308,83 @@
     paste.value = '';
     paste.dispatchEvent(new Event('input'));
   }
+  var parsing = false;
   document.getElementById('btnParse').onclick = function () {
+    if (parsing) return;
     var text = document.getElementById('paste').value.trim();
     var msg = document.getElementById('parseMsg');
     if (!text) { msg.textContent = '先把微信订单文字粘贴进来。'; return; }
-    // 同一批在框里粘了两遍（追加粘贴没清框）只算一份，防数字翻倍
+    // 同一批在框里一字不差粘了两遍只算一份；客户不同/内容不同绝不砍半
     text = TongjiParser.dedupeDoubledText(text);
-    // 超长自动分段分析：按消息边界切块，逐块解析合并，不丢条
-    var result = { records: [], unrecognized: [] };
-    var chunks = [], cur = '';
-    text.split('\n').forEach(function (line) {
-      if (cur.length > 50000 && /^\S.*$/.test(line)) { chunks.push(cur); cur = ''; }
-      cur += line + '\n';
-    });
-    if (cur.trim()) chunks.push(cur);
-    chunks.forEach(function (c) {
-      var r = TongjiParser.parseWithReport(c);
-      result.records = result.records.concat(r.records);
-      result.unrecognized = result.unrecognized.concat(r.unrecognized || []);
-    });
-    var found = result.records;
-    if (!found.length) { msg.textContent = '没识别到订单，检查一下粘贴的内容。'; return; }
-    // 重复批次检测：正文相同（忽略昵称/时间/标点/繁简）默认不重复统计；
-    // 旧版指纹也查，升级前导入过的批次照样认得出
+    // 重复批次先查（指纹带客户名）：重复时保留输入框文字，不清掉让用户以为丢了
     var fingerprint = TongjiParser.batchFingerprint(text);
-    var legacy = TongjiParser.batchFingerprintLegacy(text);
-    var alreadyKnown = batchKeys.indexOf(fingerprint) >= 0 || batchKeys.indexOf(legacy) >= 0;
-    if (alreadyKnown) {
-      // 硬跳过不叠加：同一批重复粘贴/重复点识别都不会翻倍。
-      // 真要重导同一批，先点“撤销上次导入”或清空全部，再粘。
-      clearPaste();
+    if (batchKeys.indexOf(fingerprint) >= 0) {
       msg.textContent = '这批已经导入过了，没有重复统计。要重新导入，先撤销上次导入或清空全部。';
       return;
     }
-    var ids = [];
-    found.forEach(function (r) {
-      r.date = today(); r.id = newId(); ids.push(r.id); records.push(r);
-    });
-    if (!save()) {
-      // 没存上就回滚，批次键也不记，免得下次重粘被误判重复
-      records = records.filter(function (r) { return ids.indexOf(r.id) < 0; });
-      msg.textContent = '存储满了，这批没有导入。请备份导出后清空旧记录再粘贴。';
-      render();
-      return;
-    }
-    if (!alreadyKnown) {
+    // 大批分段识别：只在消息边界切段，逐段识别合并，一段出错不丢整批；
+    // 异步逐段跑并报进度，手机不卡死、不会以为没反应重复粘贴
+    var chunks = TongjiParser.splitChunks(text, 50000);
+    var result = { records: [], unrecognized: [] };
+    var failedChunks = 0;
+    parsing = true;
+    var btn = document.getElementById('btnParse');
+    btn.disabled = true;
+    function finish() {
+      parsing = false;
+      btn.disabled = false;
+      var found = result.records;
+      if (!found.length) {
+        msg.textContent = '没识别到订单，文字还在框里，检查一下粘贴的内容。';
+        return;
+      }
+      var legacy = TongjiParser.batchFingerprintLegacy(text);
+      var ids = [];
+      found.forEach(function (r) {
+        r.date = today(); r.id = newId(); ids.push(r.id); records.push(r);
+      });
+      if (!save()) {
+        records = records.filter(function (r) { return ids.indexOf(r.id) < 0; });
+        msg.textContent = '存储满了，这批没有导入，文字还在框里。请备份导出后清空旧记录再粘贴。';
+        render();
+        return;
+      }
       batchKeys.push(fingerprint);
-      if (legacy !== fingerprint) batchKeys.push(legacy);
       batchKeys = batchKeys.slice(-500);
       saveBatchKeys();
+      importHistory.push({ ids: ids, fingerprint: fingerprint, legacy: legacy, addedKey: true });
+      importHistory = importHistory.slice(-20);
+      saveImportHistory();
+      refreshUndoBtn();
+      clearPaste();
+      render();
+      msg.textContent = '识别了 ' + found.length + ' 条，已保存。' +
+        (failedChunks ? '（有 ' + failedChunks + ' 段没认出来，已跳过）' : '');
+      var box = document.getElementById('unrecBox');
+      if (result.unrecognized.length) {
+        document.getElementById('unrecList').innerHTML =
+          result.unrecognized.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('');
+        box.classList.remove('hidden');
+      } else {
+        box.classList.add('hidden');
+      }
     }
-    importHistory.push({ ids: ids, fingerprint: fingerprint, legacy: legacy, addedKey: true });
-    importHistory = importHistory.slice(-20);
-    saveImportHistory();
-    refreshUndoBtn();
-    clearPaste(); // 导入完清输入框，防再粘一次追加成两批
-    render();
-    msg.textContent = '识别了 ' + found.length + ' 条，已保存。';
-    var box = document.getElementById('unrecBox');
-    if (result.unrecognized.length) {
-      document.getElementById('unrecList').innerHTML =
-        result.unrecognized.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('');
-      box.classList.remove('hidden');
-    } else {
-      box.classList.add('hidden');
-    }
+    var ci = 0;
+    (function step() {
+      if (ci >= chunks.length) { finish(); return; }
+      if (chunks.length > 1) {
+        msg.textContent = '正在识别 ' + (ci + 1) + '/' + chunks.length + ' 段…';
+      }
+      try {
+        var r = TongjiParser.parseWithReport(chunks[ci]);
+        result.records = result.records.concat(r.records);
+        result.unrecognized = result.unrecognized.concat(r.unrecognized || []);
+      } catch (e) {
+        failedChunks++;
+      }
+      ci++;
+      setTimeout(step, 0);
+    })();
   };
   document.getElementById('btnUndo').onclick = function () {
     var last = importHistory[importHistory.length - 1];
@@ -401,7 +413,11 @@
     document.getElementById('unrecBox').classList.add('hidden');
   };
   document.getElementById('btnClearAll').onclick = function () {
-    if (!records.length) return;
+    // 记录已空但指纹还在时也要清干净，不然同一批再粘会被误判重复只剩旧数
+    if (!records.length && !batchKeys.length && !importHistory.length) {
+      document.getElementById('parseMsg').textContent = '已经是空的了，直接粘贴就行。';
+      return;
+    }
     if (!confirm('确定清空全部统计记录吗？\n清空后 30 秒内可以撤销恢复，之后不能恢复。建议先备份导出。')) return;
     var snapshot = records, snapshotKeys = batchKeys, snapshotImports = importHistory;
     records = []; batchKeys = []; importHistory = [];
@@ -683,22 +699,33 @@
       '这是示例。点“识别统计”会真的加进记录，试完可以点“撤销上次导入”删掉。';
     paste.focus();
   });
+  var pasteTimer = null, pasteWasEmpty = false;
   if (paste) paste.addEventListener('paste', function () {
-    var wasEmpty = !paste.value.trim();
-    setTimeout(function () {
-      if (!paste.value.trim()) return;
-      // 输入框里已有内容时不自动导入，免得改一半/追加粘贴把前半批重复统计
-      if (!wasEmpty) {
-        document.getElementById('parseMsg').textContent =
-          '已粘贴。检查没问题后点“识别统计”。';
-        return;
-      }
-      document.getElementById('btnParse').click();
-      setTimeout(function () {
-        var tb = document.getElementById('btnTable');
-        if (tb) tb.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      }, 500);
-    }, 300);
+    if (!paste.value.trim()) pasteWasEmpty = true;
+    // 等粘贴内容稳定再自动识别：大批粘贴/连续追加粘贴时不抢跑，
+    // 免得只认到前面一截、后面被当重复批次挡掉
+    clearTimeout(pasteTimer);
+    var lastLen = -1, stable = 0;
+    (function waitStable() {
+      pasteTimer = setTimeout(function () {
+        var len = paste.value.length;
+        if (!paste.value.trim()) { pasteWasEmpty = false; return; }
+        if (len !== lastLen) { lastLen = len; stable = 0; waitStable(); return; }
+        stable++;
+        if (stable < 2) { waitStable(); return; }
+        if (!pasteWasEmpty) {
+          document.getElementById('parseMsg').textContent =
+            '已粘贴。检查没问题后点“识别统计”。';
+          return;
+        }
+        pasteWasEmpty = false;
+        document.getElementById('btnParse').click();
+        setTimeout(function () {
+          var tb = document.getElementById('btnTable');
+          if (tb) tb.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }, 500);
+      }, 400);
+    })();
   });
   var saved = '', timer = null;
   var clearBtn = document.getElementById('btnClearInput');
@@ -721,7 +748,7 @@
 
 /* 版本缓存刷新：查 version.json（不走缓存），有新版自动带版本号重载，防旧缓存没认姓名 */
 (function(){
-  var APP_VERSION = "3.36";
+  var APP_VERSION = "3.37";
   window.__TONGJI_VERSION__ = APP_VERSION;
   var el = document.getElementById('appVer'); if (el) el.textContent = 'v' + APP_VERSION;
   try {
