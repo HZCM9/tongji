@@ -2094,11 +2094,13 @@
     return fingerprintOf(s);
   }
 
-  // 重复转发自动去重，合法重复保留（C. 口径：没说删的普通重复照算）。
-  // 强证据才去重：①嵌套转发整条精确重复；②嵌套转发（外层头+内层头）
-  // 的整条/子集与前面内容重复；③后条转发夹带前面已转发的整行订单。
+  // 重复转发自动去重，合法再加保留（C. 2027-01-02 口径：同单发两遍
+  // 只算一遍，普通消息也去重；写了再加才算两份）。
+  // 去重：①整条精确重复（普通/转发都算）；②语义完全相同（人+生日+
+  // 项目数量集合一样，换顺序/换标签也算同一单）；③嵌套转发子集重复；
+  // ④后条夹带前面已出现的整行订单，只剔重复行。
   // 豁免：写了再加/又一份/第二份等追加，或取消/改单/恢复指令，照常处理；
-  // 同一条消息内重复、普通消息不同时间重复、数量不同、换人换项目都不动。
+  // 同一条消息内重复、数量不同、换人换项目都不动。
   var DEDUP_EXEMPT_RE =
     /再加|又加|又来一份|第二份|再做|再来一份|追加|另外再|新增|补一份|加一份|取消|改成|改为|修改|更正|不要了|不做了|退单|暂缓|恢复|不取消/;
   function dedupNormLine(line) {
@@ -2160,17 +2162,21 @@
         kept.push(msg); keptInfo.push({ msg: msg, lines: lines, joined: joined, sig: semanticSig(body) });
         return;
       }
-      // ①整条精确重复：后条是嵌套转发才算重复转发；普通消息同发送人
-      // 同时间重复是合法重复（既有口径：没说删照算两份），不动
+      // ①整条精确重复：普通消息/转发都只算一次（同单发两遍）
       for (var i = 0; i < keptInfo.length; i++) {
         var prev = keptInfo[i];
-        // 整条精确重复：嵌套转发，或多行标签整单（姓名/性别/生肖/生日）
-        // 一字不差重发，是重复转发只算一次；短单行重复仍是合法重复照算
-        var labelBlock = lines.length >= 4 &&
-          /(姓名|性别|生肖|属相|生日|出生)/.test(body);
-        if (prev.joined && prev.joined === joined && (msg.forwarded || labelBlock)) {
+        if (prev.joined && prev.joined === joined) {
           noteDedup(); return;
         }
+      }
+      // ②语义完全相同：人+生日+项目数量集合与前面某条一模一样，
+      // 换项目顺序/换姓名标签格式重发的普通消息也只算一次。
+      // 只认完全相同不认子集，免得误杀后来单独下的一单。
+      if (!/(每人|各人|每位|各一份|各一个)/.test(body)) {
+        var curSigEq = semanticSig(body);
+        if (curSigEq && curSigEq.dates.length && keptInfo.some(function (k) {
+          return k.sig && sigCovers(k.sig, curSigEq) && sigCovers(curSigEq, k.sig);
+        })) { noteDedup(); return; }
       }
       if (msg.forwarded && keptInfo.length) {
         // ④语义重复转发：人/生日/项目数量都是前面某条的子集，只算一次
@@ -2194,12 +2200,15 @@
             !scanProjects(raw).length;
         });
         if (hasOrderLine && sig.length && allSeen) { noteDedup(); return; }
-        // ③夹带已转发订单行+新单：只剔重复行（带日期+项目的长行），新单保留
+      }
+      if (keptInfo.length) {
+        // ④夹带已出现订单行+新单：只剔重复行（带日期+项目的长行），新单保留
+        var prevJoined2 = keptInfo.map(function (k) { return k.joined; }).join('\n');
         var stripped = false;
         var newRaw = rawLines.filter(function (raw) {
           var nl = dedupNormLine(raw);
           if (nl.length >= 10 && hasDate(raw) && scanProjects(raw).length &&
-              prevJoined.indexOf(nl) >= 0) { stripped = true; return false; }
+              prevJoined2.indexOf(nl) >= 0) { stripped = true; return false; }
           return true;
         });
         if (stripped && newRaw.join('\n').trim()) {
