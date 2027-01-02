@@ -111,6 +111,7 @@
       .replace(/-\d+/g, blank)
       // 祝愿话里的健康/平安/事业/财运不算项目
       .replace(/祝[^\s，。；;\n]{0,12}?(?:健康|平安|顺利|順利|顺遂|如意|发财|發財|吉祥|幸福|快乐|快樂)/g, blank)
+      .replace(/愿[^，,。；;\n]{0,20}?(?:遇贵人|遇貴人|财运好|財運好|财运滚滚|財源滾滾)[^，,。；;\n]*/g, blank)
       .replace(/身体健康|身體健康|万事如意|萬事如意|恭喜发财|恭喜發財|平安喜乐|平安喜樂|健康长寿|健康長壽|事业顺利|事業順利|事业有成|事業有成|财运亨通|財運亨通|心想事成|吉祥如意|福星高照|岁岁平安|歲歲平安|年年有余|年年有餘|大吉大利|顺顺利利|順順利利|平平安安|健健康康|平安健康|健康平安|生意兴隆|生意興隆|财源广进|財源廣進|福寿安康|福壽安康|阖家幸福|闔家幸福|全家幸福|幸福安康|诸事顺利|諸事順利|一切顺利|一切順利|好运连连|好運連連|鸿运当头|鴻運當頭/g, blank);
   }
 
@@ -341,7 +342,13 @@
     // 裸项目词
     LEXICON.forEach(function (item) {
       var r = new RegExp(item[0], 'g'), mm;
-      while ((mm = r.exec(text))) add(item[1], 1, item[2], mm.index, mm[0].length);
+      while ((mm = r.exec(text))) {
+        // 姓名含项目字（王健康，男，1990年…）：裸词紧贴姓氏且后跟性别，不是项目
+        if (/^(健康|平安|财运|事业|学业|消灾|爱情|姻缘)$/.test(item[0]) &&
+            /[\u4e00-\u9fa5]/.test(text[mm.index - 1] || '') &&
+            /^[，,、\s]*[男女]/.test(text.slice(mm.index + mm[0].length, mm.index + mm[0].length + 4))) continue;
+        add(item[1], 1, item[2], mm.index, mm[0].length);
+      }
     });
     return out.sort(function (a, b) { return a.index - b.index; });
   }
@@ -363,6 +370,7 @@
   function isSummaryLine(t) {
     t = (t || '').trim().replace(/^[，,、\s]+|[，,、\s]+$/g, '');
     if (!t || hasDate(t)) return false;
+    if (/^(合计|合計|总计|總計|汇总|匯總|一共|总共|總共)\s*[:：]/.test(t)) return true;
     var parts = t.split(/[，,、；;]+/).filter(Boolean);
     if (parts.length < 3) return false;
     return parts.every(function (p) {
@@ -525,6 +533,12 @@
       var mm, src = masked.join('');
       while ((mm = r.exec(src))) mask(mm.index, mm.index + mm[0].length);
     });
+    // 姓名含项目字（王健康，男，1990年…）：把姓名段恢复，不被项目词遮掉
+    var nameRe = /(?:^|[，,、\s；;。])([\u4e00-\u9fa5]{2,4})[，,、\s]*[男女][，,、\s]*(?:\d{4}年|[属屬])/g, nm;
+    while ((nm = nameRe.exec(text))) {
+      var ns = nm.index + nm[0].indexOf(nm[1]);
+      for (var ni = 0; ni < nm[1].length; ni++) masked[ns + ni] = nm[1][ni];
+    }
     var clean = masked.join('');
     var persons = [];
     dates.forEach(function (d, di) {
@@ -606,7 +620,10 @@
         return; // 招呼行等忽略
       }
       var startNew = false;
-      if (cur && dateCount(cur) > 0) {
+      // “都是化太岁”单独成条，后面的人另起条目（跨消息时也能补前面无项目的人）
+      if (cur && /^(都是|全部都是|全部|每人都是|个个都是|都)\s*/.test(cur) &&
+          scanProjects(cur).length && !hasDate(cur) && lineDate) startNew = true;
+      else if (cur && dateCount(cur) > 0) {
         var couplePending = /(夫妻|一对一)/.test(cur) && /桶/.test(cur) && dateCount(cur) < 2;
         // 一组项目行下面跟多个人：后面的人行没有自己的项目时，共享这一组项目
         var curProjects = scanProjects(cur);
@@ -1062,6 +1079,7 @@
     splitMessages(text).forEach(function (msg) {
       if (parseGroupedMessage(msg, records, report)) return;
       var msgStart = records.length;
+      var pendingAll = null; // “都是X”在前面：后面同消息无项目的人也算 X
       splitEntries(msg.body, report).forEach(function (entry) {
         // “删 重复了”：删掉上一单（同一人重复出现的那条）
         if (/删.*重复|重复.*删/.test(entry) && !hasDate(entry)) {
@@ -1126,10 +1144,26 @@
                 }
               });
             });
+            if (allMatch) pendingAll = allProjects;
             return;
           }
+          if (allMatch && allProjects.length) { pendingAll = allProjects; return; }
         }
         parseEntry(msg.customer, entry, records, report);
+        // “都是X”在前面：这一条没项目的人补 X
+        if (pendingAll) {
+          for (var pi = records.length - 1; pi >= entryStart; pi--) {
+            if (records[pi].project === '其他' || records[pi].project === '待确认') {
+              var person2 = records[pi].person, qty2 = records[pi].qty, unit2 = records[pi].unit;
+              records.splice(pi, 1);
+              pendingAll.forEach(function (p) {
+                records.push({ customer: msg.customer || '', person: person2,
+                  project: p.project, qty: p.qty === 1 ? qty2 : p.qty,
+                  unit: p.qty === 1 ? unit2 : p.unit });
+              });
+            }
+          }
+        }
         if (records.length > entryStart) {
           entryHistory.push({ start: entryStart, end: records.length });
         }

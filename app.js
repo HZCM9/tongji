@@ -238,11 +238,19 @@
     var text = document.getElementById('paste').value.trim();
     var msg = document.getElementById('parseMsg');
     if (!text) { msg.textContent = '先把微信订单文字粘贴进来。'; return; }
-    if (text.length > 300000) {
-      msg.textContent = '这批太大了（' + text.length + '字），请分几批粘贴，避免手机卡住。';
-      return;
-    }
-    var result = TongjiParser.parseWithReport(text);
+    // 超长自动分段分析：按消息边界切块，逐块解析合并，不丢条
+    var result = { records: [], unrecognized: [] };
+    var chunks = [], cur = '';
+    text.split('\n').forEach(function (line) {
+      if (cur.length > 50000 && /^\S.*$/.test(line)) { chunks.push(cur); cur = ''; }
+      cur += line + '\n';
+    });
+    if (cur.trim()) chunks.push(cur);
+    chunks.forEach(function (c) {
+      var r = TongjiParser.parseWithReport(c);
+      result.records = result.records.concat(r.records);
+      result.unrecognized = result.unrecognized.concat(r.unrecognized || []);
+    });
     var found = result.records;
     if (!found.length) { msg.textContent = '没识别到订单，检查一下粘贴的内容。'; return; }
     // 重复批次检测：正文相同（忽略昵称/时间/标点/繁简）默认不重复统计；
@@ -559,6 +567,16 @@
 /* ===== 傻瓜化:示例/粘贴自动识别滚动/清空确认撤销/断网提示 ===== */
 (function () {
   var paste = document.getElementById('paste');
+  var countBar = document.createElement('div');
+  countBar.style.cssText = 'font-size:13px;color:#888;margin:4px 2px';
+  if (paste && paste.parentNode) paste.parentNode.insertBefore(countBar, paste.nextSibling);
+  function refreshCount() {
+    if (!paste) return;
+    var v = paste.value;
+    var msgs = (v.match(/\d{4}年\d{1,2}月\d{1,2}日\s+\d{1,2}:\d{2}/g) || []).length;
+    countBar.textContent = v ? ('已粘贴 ' + v.length + ' 字' + (msgs ? '，约 ' + msgs + ' 条消息' : '') + '。可继续追加粘贴，不会覆盖。') : '';
+  }
+  if (paste) { paste.addEventListener('input', refreshCount); refreshCount(); }
   var undoBar = document.createElement('div'); undoBar.id = 'foolUndo';
   undoBar.innerHTML = '<span>已清空输入</span><button type="button">撤销恢复</button>';
   document.body.appendChild(undoBar);
