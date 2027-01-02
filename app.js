@@ -11,6 +11,11 @@
   var importHistory = loadImportHistory(); // [{ids,fingerprint,legacy,addedKey}]，撤销逐批往回撤
   var AI_KEY = 'tongji-ai-override-v1';
   var aiOverride = loadAiOverride(); // AI修正汇总的差值覆盖（可还原程序数）
+  // AI 复核开关（v3.70）：默认关闭，用户自己打开才发原文给 AI 复核，
+  // 选择记本机。关着只用程序数，原文不发出去。
+  var AI_SWITCH_KEY = 'tongji-ai-verify-on-v1';
+  var aiVerifyOn = false;
+  try { aiVerifyOn = localStorage.getItem(AI_SWITCH_KEY) === '1'; } catch (e) {}
   function loadAiOverride() {
     try {
       var v = JSON.parse(localStorage.getItem(AI_KEY) || 'null');
@@ -594,10 +599,138 @@
     }
     aiVerify(batch, ids);
   }
-  // AI 双重验证（v3.69）：程序先算，AI 独立复核；一致显示「AI复核
-  // 一致」，不一致自动采用 AI 修正汇总并显示改了哪几项，可一键还原
-  // 程序数。AI 超时/失败不拦统计，用程序数并提示复核未完成。
+  // AI 双重验证（v3.69 开关 v3.70）：用户打开开关才复核。密钥只在
+  // 授权服务器环境变量，理单端/安装包里没有密钥，只调服务器
+  // /ai-verify。发之前先脱敏：姓名换编号、客户换编号，删生日/地址/
+  // 电话/群号，保留客户分组、项目、数量、性别属相。AI 修正不直接
+  // 采用，弹窗人工确认；失败/超时/未配密钥不拦统计，用程序数明示。
+  var AI_DECISION_KEY = 'tongji-ai-decision-v1';
+  function loadAiDecision(fp) {
+    try {
+      var v = JSON.parse(localStorage.getItem(AI_DECISION_KEY) || 'null');
+      return (v && v.fingerprint === fp) ? v.choice : '';
+    } catch (e) { return ''; }
+  }
+  function saveAiDecision(fp, choice) {
+    try {
+      localStorage.setItem(AI_DECISION_KEY,
+        JSON.stringify({ fingerprint: fp, choice: choice }));
+    } catch (e) {}
+  }
+  // 脱敏：已知客户/姓名换编号（同名同号，AI 能数人头和分组），
+  // 日期/电话/群号/地址/拼音名/年龄一律删或换占位。返回脱敏文本+
+  // 客户编号映射（AI 回客户N，本地换回真名显示）。
+  function desensitizeForAi(text, found) {
+    var custMap = {}, personMap = {}, custBack = {};
+    (found || []).forEach(function (r) {
+      if (r.customer && !custMap[r.customer]) {
+        custMap[r.customer] = '客户' + (Object.keys(custMap).length + 1);
+        custBack[custMap[r.customer]] = r.customer;
+      }
+      if (r.person && !personMap[r.person])
+        personMap[r.person] = '人' + (Object.keys(personMap).length + 1);
+    });
+    var out = String(text || '');
+    function replaceAll(str, from, to) { return str.split(from).join(to); }
+    Object.keys(personMap).sort(function (a, b) { return b.length - a.length; })
+      .forEach(function (n) { out = replaceAll(out, n, personMap[n]); });
+    Object.keys(custMap).sort(function (a, b) { return b.length - a.length; })
+      .forEach(function (n) { out = replaceAll(out, n, custMap[n]); });
+    out = out
+      .replace(/1[3-9]\d{9}/g, '[电话]')
+      .replace(/\d{15,18}[\dXx]?/g, '[证件]')
+      .replace(/[（(]\s*\d+\s*群\s*[）)]/g, '')
+      .replace(/\d+\s*群/g, '')
+      .replace(/(?:19|20)\d{2}\s*[-/.年]\s*\d{1,2}\s*[-/.月]\s*\d{1,2}\s*日?/g, '[日期]')
+      .replace(/(?:19|20)\d{2}\s*年/g, '[年份]')
+      .replace(/\d{1,2}\s*月\s*\d{1,2}\s*[日号]/g, '[日期]')
+      .replace(/农历\s*[^\s，。；：:]{0,12}/g, '农历[日期]')
+      .replace(/\d+\s*岁/g, '')
+      .replace(/(?:上午|下午|早上|晚上|凌晨)?\s*\d{1,2}\s*[:：]\s*\d{2}\s*分?/g, '')
+      .replace(/(?:上午|下午|早上|晚上|凌晨)\s*\d{1,2}\s*点\s*\d{0,2}\s*分?/g, '')
+      .replace(/[子丑寅卯辰巳午未申酉戌亥]时/g, '')
+      .replace(/\b[A-Z][a-z]+(?:\s+[A-Z][a-z]+)+\b/g, '[拼音名]')
+      .replace(/\b[A-Z]{2,}(?:\s+[A-Z]{2,})+\b/g, '[拼音名]')
+      .replace(/中国[^\n，。；]{0,20}/g, '[地址]')
+      .replace(/[^\n，。；]{0,12}(?:省|市|区|县|镇|乡|村|路|街|巷|号楼|单元|室)(?=[\n，。；]|$)/g, '[地址]');
+    // 没被程序认出的人名兜底：整行只有2-4个汉字（可带性别属相）换编号，
+    // 品名/规则词行保留。同一行内容同号，AI 仍能数人头。
+    var keepWords = /健康|蜡烛|法蜡|太岁|补财库|贵人|消灾|化凶|踩小人|学业|事业|头香|灯笼|现场|取消|再加|每人|家庭|夫妻|祈福|古法|经文|颂文|只打印|手写|姓名|性别|阳历|属相|属[鼠牛虎兔龙蛇马羊猴鸡狗猪]/;
+    var unknownMap = {};
+    out = out.split('\n').map(function (line) {
+      var t = line.trim().replace(/^[0-9]+[.、]\s*/, '');
+      var m = t.match(/^([\u4e00-\u9fa5]{2,4})(?:\s*[，,、]?\s*[男女])?(?:\s*[，,、]?\s*[鼠牛虎兔龙蛇马羊猴鸡狗猪])?$/);
+      if (!m || keepWords.test(t)) return line;
+      if (!unknownMap[m[1]])
+        unknownMap[m[1]] = '人' + (Object.keys(personMap).length +
+          Object.keys(unknownMap).length + 1);
+      return line.replace(m[1], unknownMap[m[1]]);
+    }).join('\n');
+    return { text: out, custMap: custMap, custBack: custBack };
+  }
+  var pendingAi = null; // {batchIds, fingerprint, prog, corrected, diffs, custBack}
+  function applyAiCorrection() {
+    if (!pendingAi) return;
+    var prog = pendingAi.prog, corrected = pendingAi.corrected;
+    function deltaMap(progList, aiList) {
+      var m = {}, d = {};
+      progList.forEach(function (x) { m[x.name] = x.qty; });
+      aiList.forEach(function (x) {
+        var diff = x.qty - (m[x.name] || 0);
+        if (diff) d[x.name] = diff;
+        delete m[x.name];
+      });
+      Object.keys(m).forEach(function (n) { if (m[n]) d[n] = -m[n]; });
+      return d;
+    }
+    aiOverride = {
+      ids: pendingAi.batchIds,
+      deltaProject: deltaMap(prog.byProject, corrected.byProject || []),
+      deltaCustomer: deltaMap(prog.byCustomer, corrected.byCustomer || []),
+      deltaTotal: (corrected.totalQty || 0) - prog.totalQty,
+      diffs: pendingAi.diffs,
+      program: {
+        byProject: prog.byProject.map(function (x) { return { name: x.name, qty: x.qty }; }),
+        byCustomer: prog.byCustomer.map(function (x) { return { name: x.name, qty: x.qty }; }),
+        totalQty: prog.totalQty
+      },
+      corrected: corrected
+    };
+    saveAiOverride(); showAiBox(); render();
+    document.getElementById('parseMsg').textContent =
+      '已用 AI 修正，汇总已按 AI 数更新（原程序数可还原）。';
+    pendingAi = null;
+  }
+  function showAiConfirm() {
+    var modal = document.getElementById('aiConfirmModal');
+    var txt = document.getElementById('aiConfirmText');
+    if (!modal || !pendingAi) { applyAiCorrection(); return; }
+    txt.textContent = 'AI 复核发现和程序数不一样，差在这几项：\n' +
+      pendingAi.diffs.map(function (d) {
+        return '· ' + (d.kind === 'customer' ? '客户' : '项目') + '「' + d.name +
+          '」程序 ' + d.program + ' → AI ' + d.ai;
+      }).join('\n') + '\n合计：程序 ' + pendingAi.prog.totalQty +
+      ' → AI ' + pendingAi.corrected.totalQty + '。用哪个？';
+    modal.classList.remove('hidden');
+  }
+  function hideAiConfirm() {
+    var modal = document.getElementById('aiConfirmModal');
+    if (modal) modal.classList.add('hidden');
+  }
+  var btnAiUse = document.getElementById('btnAiUse');
+  if (btnAiUse) btnAiUse.onclick = function () {
+    if (pendingAi) saveAiDecision(pendingAi.fingerprint, 'ai');
+    hideAiConfirm(); applyAiCorrection();
+  };
+  var btnAiKeep = document.getElementById('btnAiKeep');
+  if (btnAiKeep) btnAiKeep.onclick = function () {
+    if (pendingAi) saveAiDecision(pendingAi.fingerprint, 'program');
+    pendingAi = null; hideAiConfirm();
+    document.getElementById('parseMsg').textContent =
+      '已保留程序数，AI 修正没有采用。';
+  };
   function aiVerify(batch, batchIds) {
+    if (!aiVerifyOn) return; // 开关关：只用程序数，不发原文
     var msg = document.getElementById('parseMsg');
     if (!batch.text || !window.TongjiLock || !TongjiLock.api) {
       msg.textContent += ' AI复核未完成，已用程序数。';
@@ -605,58 +738,74 @@
     }
     var prog = TongjiParser.summarize(batch.found);
     var cred = TongjiLock.credentials ? TongjiLock.credentials() : {};
+    var safe = desensitizeForAi(batch.text, batch.found);
     msg.textContent += ' AI复核中…';
     TongjiLock.api('/ai-verify', {
       code: cred.code, token: cred.token, license: cred.license,
       deviceId: TongjiLock.deviceId(), ua: 'jinzhi-tongji', platform: 'web',
-      text: batch.text, unnamedProject: batch.unnamedProject || '',
+      text: safe.text, unnamedProject: batch.unnamedProject || '',
       program: {
         byProject: prog.byProject.map(function (r) { return { name: r.name, qty: r.qty }; }),
-        byCustomer: prog.byCustomer.map(function (r) { return { name: r.name, qty: r.qty }; }),
+        byCustomer: prog.byCustomer.map(function (r) {
+          return { name: safe.custMap[r.name] || '客户', qty: r.qty };
+        }),
         totalQty: prog.totalQty
       }
     }).then(function (r) {
       if (!r || !r.ok || !r.corrected) {
         msg.textContent = msg.textContent.replace(' AI复核中…', '') +
-          ' AI复核未完成，已用程序数。';
+          (r && r.error === 'ai_busy'
+            ? ' AI复核排队中，已用程序数（不用重试，下批自动复核）。'
+            : ' AI复核未完成，已用程序数。');
         return;
       }
-      if (r.agree) {
+      // AI 回的客户编号换回真名再比对/显示
+      var corrected = {
+        byProject: r.corrected.byProject || [],
+        byCustomer: (r.corrected.byCustomer || []).map(function (x) {
+          return { name: safe.custBack[x.name] || x.name, qty: x.qty };
+        }),
+        totalQty: r.corrected.totalQty || 0
+      };
+      var diffs = (r.diffs || []).map(function (d) {
+        return { kind: d.kind, program: d.program, ai: d.ai,
+          name: d.kind === 'customer' ? (safe.custBack[d.name] || d.name) : d.name };
+      });
+      if (r.agree || !diffs.length) {
         aiOverride = null; saveAiOverride(); showAiBox(); render();
         msg.textContent = msg.textContent.replace(' AI复核中…', '') + ' AI复核一致。';
         return;
       }
-      function deltaMap(progList, aiList) {
-        var m = {}, d = {};
-        progList.forEach(function (x) { m[x.name] = x.qty; });
-        aiList.forEach(function (x) {
-          var diff = x.qty - (m[x.name] || 0);
-          if (diff) d[x.name] = diff;
-          delete m[x.name];
-        });
-        Object.keys(m).forEach(function (n) { if (m[n]) d[n] = -m[n]; });
-        return d;
+      pendingAi = { batchIds: batchIds, fingerprint: batch.fingerprint,
+        prog: prog, corrected: corrected, diffs: diffs };
+      var decided = loadAiDecision(batch.fingerprint);
+      msg.textContent = msg.textContent.replace(' AI复核中…', '');
+      if (decided === 'ai') { applyAiCorrection(); return; }
+      if (decided === 'program') {
+        pendingAi = null;
+        msg.textContent += ' AI 修正和上次一样，已按你上次选择保留程序数。';
+        return;
       }
-      aiOverride = {
-        ids: batchIds,
-        deltaProject: deltaMap(prog.byProject, r.corrected.byProject || []),
-        deltaCustomer: deltaMap(prog.byCustomer, r.corrected.byCustomer || []),
-        deltaTotal: (r.corrected.totalQty || 0) - prog.totalQty,
-        diffs: r.diffs || [],
-        program: {
-          byProject: prog.byProject.map(function (x) { return { name: x.name, qty: x.qty }; }),
-          byCustomer: prog.byCustomer.map(function (x) { return { name: x.name, qty: x.qty }; }),
-          totalQty: prog.totalQty
-        },
-        corrected: r.corrected
-      };
-      saveAiOverride(); showAiBox(); render();
-      msg.textContent = msg.textContent.replace(' AI复核中…', '') +
-        ' AI已修正，汇总已按 AI 数更新（原程序数可还原）。';
+      msg.textContent += ' AI 修正待确认。';
+      showAiConfirm();
     }).catch(function () {
       msg.textContent = msg.textContent.replace(' AI复核中…', '') +
         ' AI复核未完成，已用程序数。';
     });
+  }
+  var aiSwitch = document.getElementById('aiSwitch');
+  if (aiSwitch) {
+    aiSwitch.checked = aiVerifyOn;
+    aiSwitch.onchange = function () {
+      aiVerifyOn = !!aiSwitch.checked;
+      try { localStorage.setItem(AI_SWITCH_KEY, aiVerifyOn ? '1' : '0'); } catch (e) {}
+      if (!aiVerifyOn && aiOverride) {
+        aiOverride = null; saveAiOverride(); showAiBox(); render();
+      }
+      document.getElementById('parseMsg').textContent = aiVerifyOn
+        ? 'AI 复核已开启：每批统计后自动复核，订单脱敏后发 AI（姓名换编号、删生日地址电话）。'
+        : 'AI 复核已关闭：只用程序数，订单原文不发出去。';
+    };
   }
   var btnAiRestore = document.getElementById('btnAiRestore');
   if (btnAiRestore) btnAiRestore.onclick = function () {
@@ -1380,7 +1529,7 @@
 
 /* 版本缓存刷新：查 version.json（不走缓存），有新版自动带版本号重载，防旧缓存没认姓名 */
 (function(){
-  var APP_VERSION = "3.69";
+  var APP_VERSION = "3.70";
   window.__TONGJI_VERSION__ = APP_VERSION;
   var el = document.getElementById('appVer'); if (el) el.textContent = 'v' + APP_VERSION;
   try {

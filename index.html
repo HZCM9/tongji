@@ -7,13 +7,13 @@
 <meta name="apple-mobile-web-app-title" content="简印理单">
 <meta name="theme-color" content="#07c160">
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
-<meta name="app-version" content="3.69">
+<meta name="app-version" content="3.70">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://8787-agrlzg5nosqgz2tfor644so2ka.instabox.tech https://8787-agrnbjsw6kqcyrgvoxcwrhju3m.instabox.tech; object-src 'none'; base-uri 'none'; form-action 'none'">
 <title>简印理单</title>
-<link rel="stylesheet" href="styles.css?v=3.69">
+<link rel="stylesheet" href="styles.css?v=3.70">
 </head>
 <body class="locked">
-<header class="topbar"><h1>简印理单 <small id="appVer" style="font-size:13px;opacity:.6">v3.69</small></h1><span id="saveState" class="save-state">记录已保存</span></header>
+<header class="topbar"><h1>简印理单 <small id="appVer" style="font-size:13px;opacity:.6">v3.70</small></h1><span id="saveState" class="save-state">记录已保存</span></header>
 
 <section id="lockCard" class="card lock-card">
   <div class="lock-icon" aria-hidden="true">🔒</div>
@@ -40,6 +40,10 @@
         <button id="btnExample" class="btn">填个示例看看</button>
         <button id="btnClearInput" class="btn">清空输入</button>
       </div>
+      <label class="ai-switch-row" for="aiSwitch">
+        <span class="ai-switch-text"><strong>AI 复核</strong><small>开启后订单脱敏后发 AI 复核（姓名换编号、删生日地址电话），修正先弹窗确认；关闭只用程序数。</small></span>
+        <input id="aiSwitch" class="ai-switch" type="checkbox" role="switch" aria-label="AI 复核开关">
+      </label>
       <p id="parseMsg" class="msg"></p>
       <div id="aiBox" class="unrec hidden">
         <p id="aiBoxText"></p>
@@ -123,6 +127,15 @@
   <button data-tab="tab-summary">汇总</button>
 </nav>
 
+<div id="aiConfirmModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="aiConfirmTitle">
+  <div class="modal-box">
+    <strong id="aiConfirmTitle" style="font-size:19px">AI 修正，用不用？</strong>
+    <p id="aiConfirmText" class="msg" style="font-size:16px;line-height:1.6;color:#333;white-space:pre-line"></p>
+    <button id="btnAiUse" class="btn primary big block" type="button">用AI修正</button>
+    <button id="btnAiKeep" class="btn big block" type="button">用程序数</button>
+  </div>
+</div>
+
 <div id="batchModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="batchModalTitle">
   <div class="modal-box">
     <strong id="batchModalTitle" style="font-size:19px">已经有旧记录，怎么算这批？</strong>
@@ -171,11 +184,11 @@
   </div>
 </div>
 
-<script src="config.js?v=3.69"></script>
-<script src="parser.js?v=3.69"></script>
-<script src="util.js?v=3.69"></script>
-<script src="lock.js?v=3.69"></script>
-<script src="meow.js?v=3.69"></script>
-<script src="app.js?v=3.69"></script>
+<script src="config.js?v=3.70"></script>
+<script src="parser.js?v=3.70"></script>
+<script src="util.js?v=3.70"></script>
+<script src="lock.js?v=3.70"></script>
+<script src="meow.js?v=3.70"></script>
+<script src="app.js?v=3.70"></script>
 </body>
 </html>
