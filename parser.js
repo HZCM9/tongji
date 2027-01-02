@@ -2086,7 +2086,14 @@
     }
     return s.length + ':' + h1.toString(36) + ':' + h2.toString(36);
   }
-  function batchFingerprint(text) { return fingerprintOf(normalizeBatch(text)); }
+  // 指纹带版本号：升级后同一批重粘指纹不同，防叠加自动放行用新版重算，
+  // 不再被旧版指纹挡住留旧汇总；同版本内重复粘仍挡。旧版无版本指纹
+  // 等于 batchFingerprintRaw，app 靠它认出「旧版算过、这次是重算」。
+  var PARSER_VERSION = '3.59';
+  function batchFingerprintRaw(text) { return fingerprintOf(normalizeBatch(text)); }
+  function batchFingerprint(text) {
+    return PARSER_VERSION + '|' + batchFingerprintRaw(text);
+  }
   // 旧版指纹（只去空白）：升级前存下的批次键靠它继续认重复，app 两个都查都存
   function batchFingerprintLegacy(text) {
     var s = splitMessages(text).map(function (m) { return m.body; }).join('\n')
@@ -2097,12 +2104,17 @@
   // 重复转发自动去重，合法再加保留（C. 2027-01-02 口径：同单发两遍
   // 只算一遍，普通消息也去重；写了再加才算两份）。
   // 去重：①整条精确重复（普通/转发都算）；②语义完全相同（人+生日+
-  // 项目数量集合一样，换顺序/换标签也算同一单）；③嵌套转发子集重复；
-  // ④后条夹带前面已出现的整行订单，只剔重复行。
+  // 项目数量集合一样，换顺序/换标签也算同一单）；③子集重复：后来一条
+  // 的每人每项目数量都不超过前面某条同客户消息里同人的（多人消息里
+  // 出现过、后来单独重发其中一人/一个项目，只算一次；别人新项目、
+  // 数量更大、换客户都不误杀）；④段内重复：一条消息里空行/重复昵称头
+  // 分开的几段，重复段只算一次，新段保留；⑤嵌套转发子集重复；
+  // ⑥后条夹带前面已出现的整行订单，只剔重复行。
   // 豁免：写了再加/又一份/第二份等追加，或取消/改单/恢复指令，照常处理；
-  // 同一条消息内重复、数量不同、换人换项目都不动。
+  // 同一段内无空行重复、数量不同、换人换项目都不动。
   var DEDUP_EXEMPT_RE =
     /再加|又加|又来一份|第二份|再做|再来一份|追加|另外再|新增|补一份|加一份|取消|改成|改为|修改|更正|不要了|不做了|退单|暂缓|恢复|不取消/;
+  var dedupProbing = false;
   function dedupNormLine(line) {
     return String(line || '')
       .replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\uFE0F]/gu, '')
@@ -2112,7 +2124,9 @@
       .trim();
   }
   function dedupeForwardedMessages(msgs, report) {
+    if (dedupProbing) return msgs || []; // 探针解析单条时不再嵌套去重
     var kept = [], keptInfo = [];
+    var entriesCache = {};
     function noteDedup() { if (report) report.deduped = (report.deduped || 0) + 1; }
     // 语义签名：人+生日+项目数量集合。重复转发换了项目顺序/姓名标签
     // 格式，行文本对不上但语义是同一单，靠签名去净；数量不同/换人/
@@ -2151,15 +2165,181 @@
         multisetSubset(cur.projKeys, prev.projKeys) &&
         multisetSubset(cur.dates, prev.dates);
     }
+    function normDates(body) {
+      return (body.match(new RegExp(DATE_RE_SRC, 'g')) || []).map(function (d) {
+        var g = d.match(/\d+/g) || [];
+        if (g.length === 1 && g[0].length === 8) {
+          g = [g[0].slice(0, 4), g[0].slice(4, 6), g[0].slice(6, 8)];
+        }
+        return g.map(function (x) { return String(parseInt(x, 10)); }).join('-');
+      }).sort();
+    }
+    // 逐人条目探针：把单条正文单独解析，拿到「谁+什么项目+几份」，
+    // 子集比对按人比，不拿全条项目池乱配（别人新项目不误杀）。
+    function entriesOf(body, sig) {
+      if (Object.prototype.hasOwnProperty.call(entriesCache, body)) {
+        return entriesCache[body];
+      }
+      var out = null;
+      var projs = scanProjects(body);
+      if (projs.length) {
+        sig = sig || semanticSig(body);
+        // 剥掉项目词后还剩像人名的字，才值得探针；纯项目段跳过省时间
+        var residual = body;
+        projs.slice().sort(function (a, b) { return b.index - a.index; })
+          .forEach(function (pr) {
+            residual = residual.slice(0, pr.index) + residual.slice(pr.end);
+          });
+        residual = residual.replace(/[\s，。；：、,.!?！？;:'"“”‘’()（）【】\[\]＋+➕#0-9一二两三四五六七八九十份张套组桶根]/g, '');
+        if (!sig && residual.length < 2) {
+          // 无人名纯项目条：子集认不了（靠行去重），不探针解析省时间
+          out = { valid: [], clean: false };
+          entriesCache[body] = out;
+          return out;
+        }
+        if (sig && sig.persons.length === 1 &&
+            !/(夫妻|家庭|共用|每人|各人|合单)/.test(body)) {
+          // 单人消息项目都归他，直接用签名条目，不探针解析（大批提速）
+          out = { clean: true, valid: projs.map(function (pr) {
+            return { person: sig.persons[0], project: pr.project,
+              qty: pr.qty, unit: pr.unit };
+          }) };
+          entriesCache[body] = out;
+          return out;
+        }
+        dedupProbing = true;
+        try {
+          var recs = parseOrders(body);
+          var valid = recs.filter(function (r) {
+            return r.person && r.project && r.project !== '其他' &&
+              r.project !== '待确认' && r.qty > 0 && !r.inferred &&
+              !/合单|未识别|推测/.test(r.person);
+          });
+          out = { valid: valid,
+            clean: recs.length > 0 && valid.length === recs.length };
+        } catch (e) { out = null; }
+        dedupProbing = false;
+      }
+      entriesCache[body] = out;
+      return out;
+    }
+    function entriesCover(prev, cur) {
+      if (!prev || !cur || !cur.clean || !prev.valid.length ||
+          !cur.valid.length) return false;
+      return cur.valid.every(function (e) {
+        return prev.valid.some(function (p) {
+          return p.person === e.person && p.project === e.project &&
+            (p.unit || '') === (e.unit || '') && p.qty >= e.qty;
+        });
+      });
+    }
+    function datesOk(prevDates, curDates) {
+      // 同名不同生日是两个人：两边都有生日且对不上，不去重；
+      // 一边没写生日靠人+项目认（换格式重发常丢生日）
+      if (!curDates.length || !prevDates.length) return true;
+      return curDates.every(function (d) { return prevDates.indexOf(d) >= 0; });
+    }
+    function customerOk(prevCust, curCust, forwarded) {
+      // 两个不同客户发同人同项目是两单，不误杀；转发/没客户名才跨客户认
+      return forwarded || !prevCust || !curCust || prevCust === curCust;
+    }
+    function infoOf(msg, body) {
+      var lines = body.split('\n').map(dedupNormLine).filter(Boolean);
+      var sig = semanticSig(body);
+      return { msg: msg, body: body, customer: msg.customer || '',
+        lines: lines, joined: lines.join('\n'), sig: sig,
+        entries: entriesOf(body, sig), dates: normDates(body) };
+    }
+    function pushKept(msg, body) {
+      kept.push(msg); keptInfo.push(infoOf(msg, body));
+    }
+    var PER_PERSON_RE = /(每人|各人|每位|各一份|各一个)/;
+    function isDupOfPool(body, customer, forwarded, pool) {
+      if (DEDUP_EXEMPT_RE.test(body)) return false;
+      var lines = body.split('\n').map(dedupNormLine).filter(Boolean);
+      var joined = lines.join('\n');
+      if (joined.replace(/\n/g, '').length < 10) return false;
+      for (var i = 0; i < pool.length; i++) {
+        if (pool[i].joined && pool[i].joined === joined) return true;
+      }
+      if (PER_PERSON_RE.test(body)) return false;
+      var curEntries = entriesOf(body), curDates = normDates(body);
+      return pool.some(function (prev) {
+        return customerOk(prev.customer, customer, forwarded) &&
+          datesOk(prev.dates, curDates) &&
+          entriesCover(prev.entries, curEntries);
+      });
+    }
+    // 段内分块：空行分段，或同一昵称头（丫头:）重复出现分段。
+    // 只在真发现重复段时才动原文；没重复整条原样保留，上下文不拆。
+    var NICK_LABEL_RE = /^(项目|項目|姓名|名字|性别|性別|生肖|属相|屬相|生日|出生|祈愿|祈願|愿望|願望|备注|備註|祈福项目)$/;
+    function splitBlocks(body) {
+      var rawLines = body.split('\n');
+      var nickRe = /^([^\s:：，,。;；]{1,12})[:：]\s*$/;
+      var nickCount = {};
+      rawLines.forEach(function (l) {
+        var m = l.trim().match(nickRe);
+        if (m && !NICK_LABEL_RE.test(m[1]) && !scanProjects(m[1]).length) {
+          nickCount[m[1]] = (nickCount[m[1]] || 0) + 1;
+        }
+      });
+      var blocks = [], cur = [];
+      function flush() {
+        if (cur.join('\n').trim()) blocks.push(cur.join('\n'));
+        cur = [];
+      }
+      rawLines.forEach(function (l) {
+        var m = l.trim().match(nickRe);
+        var isNick = m && nickCount[m[1]] >= 2 &&
+          !NICK_LABEL_RE.test(m[1]) && !scanProjects(m[1]).length;
+        if (!l.trim()) { flush(); return; }
+        if (isNick && cur.join('\n').trim() &&
+            scanProjects(cur.join('\n')).length) flush();
+        cur.push(l);
+      });
+      flush();
+      return blocks;
+    }
+    function blockSubstantial(b) {
+      var e = entriesOf(b);
+      return !!(e && e.valid.length);
+    }
+    // 返回 null=没重复段不动；数组=去掉重复段后剩下的段（可为空）
+    function segmentDedup(msg) {
+      var blocks = splitBlocks(msg.body || '');
+      if (blocks.length < 2) return null;
+      if (blocks.filter(blockSubstantial).length < 2) return null;
+      var pool = keptInfo.slice(), remain = [], dropped = 0;
+      blocks.forEach(function (b) {
+        if (blockSubstantial(b) &&
+            isDupOfPool(b, msg.customer || '', msg.forwarded, pool)) {
+          dropped++; return;
+        }
+        remain.push(b);
+        if (blockSubstantial(b)) pool.push(infoOf(msg, b));
+      });
+      if (!dropped) return null;
+      for (var i = 0; i < dropped; i++) noteDedup();
+      return remain;
+    }
     (msgs || []).forEach(function (msg) {
       var body = msg.body || '';
+      // ④段内重复：重复段剔掉，新段保留拼回一条
+      var remain = segmentDedup(msg);
+      if (remain !== null) {
+        if (!remain.length) return;
+        var segCopy = {}; for (var sk in msg) segCopy[sk] = msg[sk];
+        segCopy.body = remain.join('\n\n');
+        pushKept(segCopy, segCopy.body);
+        return;
+      }
       var rawLines = body.split('\n');
       var lines = rawLines.map(dedupNormLine).filter(Boolean);
       var joined = lines.join('\n');
       var substantial = joined.replace(/\n/g, '').length >= 10 &&
         (hasDate(body) || scanProjects(body).length > 0);
       if (!substantial || DEDUP_EXEMPT_RE.test(body)) {
-        kept.push(msg); keptInfo.push({ msg: msg, lines: lines, joined: joined, sig: semanticSig(body) });
+        pushKept(msg, body);
         return;
       }
       // ①整条精确重复：普通消息/转发都只算一次（同单发两遍）
@@ -2171,23 +2351,29 @@
       }
       // ②语义完全相同：人+生日+项目数量集合与前面某条一模一样，
       // 换项目顺序/换姓名标签格式重发的普通消息也只算一次。
-      // 只认完全相同不认子集，免得误杀后来单独下的一单。
-      if (!/(每人|各人|每位|各一份|各一个)/.test(body)) {
+      if (!PER_PERSON_RE.test(body)) {
         var curSigEq = semanticSig(body);
         if (curSigEq && curSigEq.dates.length && keptInfo.some(function (k) {
           return k.sig && sigCovers(k.sig, curSigEq) && sigCovers(curSigEq, k.sig);
         })) { noteDedup(); return; }
       }
+      // ③子集重复（普通消息也算）：这条每人每项目都不超过前面某条
+      // 同客户消息里同人的量，是把原单一部分又发了一遍，只算一次。
+      // 无生日换格式重发也靠这条认。写了再加已在上面豁免。
+      if (!PER_PERSON_RE.test(body) && keptInfo.length &&
+          isDupOfPool(body, msg.customer || '', msg.forwarded, keptInfo)) {
+        noteDedup(); return;
+      }
       if (msg.forwarded && keptInfo.length) {
-        // ④语义重复转发：人/生日/项目数量都是前面某条的子集，只算一次
-        if (!/(每人|各人|每位|各一份|各一个)/.test(body)) {
+        // ⑤语义重复转发：人/生日/项目数量都是前面某条的子集，只算一次
+        if (!PER_PERSON_RE.test(body)) {
           var curSig = semanticSig(body);
           if (curSig && keptInfo.some(function (k) {
             return sigCovers(k.sig, curSig);
           })) { noteDedup(); return; }
         }
         var prevJoined = keptInfo.map(function (k) { return k.joined; }).join('\n');
-        // ②子集转发：每行（愿望/客套等琐碎行除外）都在前面出现过，
+        // 子集转发：每行（愿望/客套等琐碎行除外）都在前面出现过，
         // 且至少有一行是像样的订单行（长行或多行），整条是重复转发
         var sig = lines.filter(function (l) { return l.length >= 4; });
         var hasOrderLine = sig.some(function (l) { return l.length >= 10; }) ||
@@ -2202,7 +2388,7 @@
         if (hasOrderLine && sig.length && allSeen) { noteDedup(); return; }
       }
       if (keptInfo.length) {
-        // ④夹带已出现订单行+新单：只剔重复行（带日期+项目的长行），新单保留
+        // ⑥夹带已出现订单行+新单：只剔重复行（带日期+项目的长行），新单保留
         var prevJoined2 = keptInfo.map(function (k) { return k.joined; }).join('\n');
         var stripped = false;
         var newRaw = rawLines.filter(function (raw) {
@@ -2215,19 +2401,14 @@
           noteDedup();
           var copy = {}; for (var k in msg) copy[k] = msg[k];
           copy.body = newRaw.join('\n');
-          kept.push(copy);
-          keptInfo.push({ msg: copy,
-            lines: copy.body.split('\n').map(dedupNormLine).filter(Boolean),
-            joined: copy.body.split('\n').map(dedupNormLine).filter(Boolean).join('\n'),
-            sig: semanticSig(copy.body) });
+          pushKept(copy, copy.body);
           return;
         }
       }
-      kept.push(msg); keptInfo.push({ msg: msg, lines: lines, joined: joined, sig: semanticSig(body) });
+      pushKept(msg, body);
     });
     return kept;
   }
-
   var ZODIAC = '鼠牛虎兔龙蛇马羊猴鸡狗猪';
   // 在一段文本里找人：以生日为锚，姓名可在生日前后，顺序不定
   function findPersons(text, projects) {
@@ -4342,6 +4523,7 @@
     cnNumber: cnNumber,
     splitMessages: splitMessages, scanProjects: scanProjects,
     normalizeBatch: normalizeBatch, batchFingerprint: batchFingerprint,
+    batchFingerprintRaw: batchFingerprintRaw, version: PARSER_VERSION,
     batchFingerprintLegacy: batchFingerprintLegacy,
     dedupeDoubledText: dedupeDoubledText, splitChunks: splitChunks,
     dedupeForwardedMessages: dedupeForwardedMessages,

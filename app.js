@@ -350,7 +350,9 @@
       '这批新识别：' + infoText(pendingBatch.found, false) + '\n' +
       '不选清楚会叠在一起，数量就算错了。\n' +
       '默认选「替换」：清掉旧的，只算这批。' +
-      (sameCustomer ? '\n和旧记录有同客户，如果这批是同一批的后半段，选「追加」。' : '');
+      (pendingBatch.upgraded
+        ? '\n这批旧版算过，已用新版自动重算；选「替换」只算新结果。' : '') +
+      (sameCustomer && !pendingBatch.upgraded ? '\n和旧记录有同客户，如果这批是同一批的后半段，选「追加」。' : '');
     document.getElementById('batchModal').classList.remove('hidden');
     var btn = document.getElementById('btnBatchReplace');
     if (btn && btn.focus) btn.focus();
@@ -416,6 +418,9 @@
       msg.textContent = '识别了 ' + found.length + ' 条，已保存。' +
         (batch.failedChunks ? '（有 ' + batch.failedChunks + ' 段没认出来，已跳过）' : '');
     }
+    if (batch.upgraded && mode !== 'replace') {
+      msg.textContent += '（这批旧版算过，已用新版重算。）';
+    }
     var box = document.getElementById('unrecBox');
     if (batch.unrecognized.length) {
       document.getElementById('unrecList').innerHTML =
@@ -443,12 +448,21 @@
     if (!text) { msg.textContent = '先把微信订单文字粘贴进来。'; return; }
     // 同一批在框里一字不差粘了两遍只算一份；客户不同/内容不同绝不砍半
     text = TongjiParser.dedupeDoubledText(text);
-    // 重复批次先查（指纹带客户名）：重复时保留输入框文字，不清掉让用户以为丢了
+    // 重复批次先查（指纹带客户名+版本号）：同版本重复时保留输入框文字，
+    // 不清掉让用户以为丢了；旧版本算过的同一批重粘不挡，自动用新版
+    // 重算（选「替换」只算新结果），免得升级后汇总还是旧的。
     var fingerprint = TongjiParser.batchFingerprint(text);
     if (batchKeys.indexOf(fingerprint) >= 0) {
       msg.textContent = '这批已经导入过了，没有重复统计。要重新导入，先撤销上次导入或清空全部。';
       return;
     }
+    var rawFingerprint = TongjiParser.batchFingerprintRaw
+      ? TongjiParser.batchFingerprintRaw(text) : '';
+    var upgradedRepaste = !!rawFingerprint && batchKeys.some(function (k) {
+      return k === rawFingerprint ||
+        (k.slice(-rawFingerprint.length - 1) === '|' + rawFingerprint &&
+          k !== fingerprint);
+    });
     // 大批分段识别：只在消息边界切段，逐段识别合并，一段出错不丢整批；
     // 异步逐段跑并报进度，手机不卡死、不会以为没反应重复粘贴
     var chunks = TongjiParser.splitChunks(text, 50000);
@@ -466,7 +480,7 @@
         return;
       }
       pendingBatch = {
-        found: found, fingerprint: fingerprint,
+        found: found, fingerprint: fingerprint, upgraded: upgradedRepaste,
         legacy: TongjiParser.batchFingerprintLegacy(text),
         failedChunks: failedChunks, unrecognized: result.unrecognized
       };
@@ -972,7 +986,7 @@
 
 /* 版本缓存刷新：查 version.json（不走缓存），有新版自动带版本号重载，防旧缓存没认姓名 */
 (function(){
-  var APP_VERSION = "3.58";
+  var APP_VERSION = "3.59";
   window.__TONGJI_VERSION__ = APP_VERSION;
   var el = document.getElementById('appVer'); if (el) el.textContent = 'v' + APP_VERSION;
   try {
