@@ -7,13 +7,13 @@
 <meta name="apple-mobile-web-app-title" content="简印理单">
 <meta name="theme-color" content="#07c160">
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
-<meta name="app-version" content="3.68">
+<meta name="app-version" content="3.69">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://8787-agrlzg5nosqgz2tfor644so2ka.instabox.tech https://8787-agrnbjsw6kqcyrgvoxcwrhju3m.instabox.tech; object-src 'none'; base-uri 'none'; form-action 'none'">
 <title>简印理单</title>
-<link rel="stylesheet" href="styles.css?v=3.68">
+<link rel="stylesheet" href="styles.css?v=3.69">
 </head>
 <body class="locked">
-<header class="topbar"><h1>简印理单 <small id="appVer" style="font-size:13px;opacity:.6">v3.68</small></h1><span id="saveState" class="save-state">记录已保存</span></header>
+<header class="topbar"><h1>简印理单 <small id="appVer" style="font-size:13px;opacity:.6">v3.69</small></h1><span id="saveState" class="save-state">记录已保存</span></header>
 
 <section id="lockCard" class="card lock-card">
   <div class="lock-icon" aria-hidden="true">🔒</div>
@@ -41,6 +41,10 @@
         <button id="btnClearInput" class="btn">清空输入</button>
       </div>
       <p id="parseMsg" class="msg"></p>
+      <div id="aiBox" class="unrec hidden">
+        <p id="aiBoxText"></p>
+        <button id="btnAiRestore" class="btn" type="button">还原程序数</button>
+      </div>
       <div id="unrecBox" class="unrec hidden">
         <strong>这些没认全，请核对一下：</strong>
         <ul id="unrecList"></ul>
@@ -167,11 +171,11 @@
   </div>
 </div>
 
-<script src="config.js?v=3.68"></script>
-<script src="parser.js?v=3.68"></script>
-<script src="util.js?v=3.68"></script>
-<script src="lock.js?v=3.68"></script>
-<script src="meow.js?v=3.68"></script>
-<script src="app.js?v=3.68"></script>
+<script src="config.js?v=3.69"></script>
+<script src="parser.js?v=3.69"></script>
+<script src="util.js?v=3.69"></script>
+<script src="lock.js?v=3.69"></script>
+<script src="meow.js?v=3.69"></script>
+<script src="app.js?v=3.69"></script>
 </body>
 </html>

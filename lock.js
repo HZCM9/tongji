@@ -208,7 +208,7 @@ function verifyLicense(token,devId,pubHex){
   var _apiDownUntil = {};
   function _apiOnce(base, path, body, method) {
     var ctl = window.AbortController ? new AbortController() : null;
-    var timer = ctl ? setTimeout(function () { ctl.abort(); }, 9000) : null;
+    var timer = ctl ? setTimeout(function () { ctl.abort(); }, path === "/ai-verify" ? 70000 : 9000) : null;
     return fetch(base + path, {
       method: method || "POST", headers: { "Content-Type": "application/json" },
       credentials: "omit", referrerPolicy: "no-referrer", redirect: "error",
@@ -217,7 +217,7 @@ function verifyLicense(token,devId,pubHex){
     }).then(function (r) {
       return r.text().then(function (t) {
         if (timer) clearTimeout(timer);
-        if (t.length > 65536) throw new Error("too_big");
+        if (t.length > (path === "/ai-verify" ? 262144 : 65536)) throw new Error("too_big");
         var j = {}; try { j = JSON.parse(t); } catch (e) {}
         if (!j || typeof j !== "object") j = {};
         j._status = r.status; j._apiBase = base; return j;
@@ -225,7 +225,7 @@ function verifyLicense(token,devId,pubHex){
     }).catch(function (e) { if (timer) clearTimeout(timer); throw e; });
   }
   function api(path, body, method, onlyBase) {
-    if (["/config", "/activate", "/heartbeat"].indexOf(path) < 0)
+    if (["/config", "/activate", "/heartbeat", "/ai-verify"].indexOf(path) < 0)
       return Promise.reject(new Error("bad_path"));
     var bases;
     if (onlyBase) bases = API_BASES.indexOf(onlyBase) >= 0 ? [onlyBase] : [];
@@ -365,6 +365,13 @@ function verifyLicense(token,devId,pubHex){
     });
   }
 
+  window.TongjiLock = {
+    api: api, deviceId: deviceId,
+    credentials: function () {
+      return { code: lsGet("jinzhi_code"), token: lsGet("jinzhi_token"),
+        license: lsGet("jinzhi_license") };
+    }
+  };
   function init() {
     var btn = $("lockBtn"), inp = $("lockCode"), buy = $("lockBuy");
     if (buy) buy.href = BUY_URL;

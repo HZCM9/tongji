@@ -9,6 +9,58 @@
   var batchKeys = loadBatchKeys();
   var lastBlob = null;
   var importHistory = loadImportHistory(); // [{ids,fingerprint,legacy,addedKey}]，撤销逐批往回撤
+  var AI_KEY = 'tongji-ai-override-v1';
+  var aiOverride = loadAiOverride(); // AI修正汇总的差值覆盖（可还原程序数）
+  function loadAiOverride() {
+    try {
+      var v = JSON.parse(localStorage.getItem(AI_KEY) || 'null');
+      return (v && Array.isArray(v.ids) && v.deltaProject && v.deltaCustomer) ? v : null;
+    } catch (e) { return null; }
+  }
+  function saveAiOverride() {
+    try {
+      if (aiOverride) localStorage.setItem(AI_KEY, JSON.stringify(aiOverride));
+      else localStorage.removeItem(AI_KEY);
+    } catch (e) {}
+  }
+  // 把 AI 修正差值叠到汇总上：只有这批记录全在当前筛选里才叠，
+  // 明细/按人仍是程序记录，汇总按项目/按客户/合计用修正版。
+  function applyAiDelta(s, rows) {
+    if (!aiOverride || !s) return s;
+    var idSet = {};
+    rows.forEach(function (r) { idSet[r.id] = 1; });
+    if (!aiOverride.ids.every(function (id) { return idSet[id]; })) return s;
+    function adj(list, delta) {
+      var map = {}, order = [];
+      list.forEach(function (r) {
+        var c = {}; for (var k in r) c[k] = r[k];
+        map[r.name] = c; order.push(r.name);
+      });
+      Object.keys(delta).forEach(function (name) {
+        if (!map[name]) { map[name] = { name: name, qty: 0, count: 0, units: {} }; order.push(name); }
+        map[name].qty += delta[name];
+      });
+      return order.map(function (n) { return map[n]; })
+        .filter(function (r) { return r.qty > 0; })
+        .sort(function (a, b) { return b.qty - a.qty; });
+    }
+    s.byProject = adj(s.byProject, aiOverride.deltaProject);
+    s.byCustomer = adj(s.byCustomer, aiOverride.deltaCustomer);
+    s.totalQty += aiOverride.deltaTotal || 0;
+    return s;
+  }
+  function showAiBox() {
+    var box = document.getElementById('aiBox');
+    if (!box) return;
+    if (!aiOverride) { box.classList.add('hidden'); return; }
+    box.classList.remove('hidden');
+    document.getElementById('aiBoxText').textContent =
+      'AI已修正，下面汇总用的是 AI 数。改了：' +
+      (aiOverride.diffs || []).map(function (d) {
+        return (d.kind === 'customer' ? '客户' : '项目') + '「' + d.name + '」程序' +
+          d.program + '→AI' + d.ai;
+      }).join('；') + '。';
+  }
   var filter = { mode: 'all', date: '', search: '' };
   var detailLimit = DETAIL_CAP;
   var expandedDetail = Object.create(null); // 明细点人名展开：record id -> 1
@@ -142,10 +194,10 @@
 
   function render() {
     var rows = filtered();
-    var s = TongjiParser.summarize(rows);
-    var all = TongjiParser.summarize(records);
+    var s = applyAiDelta(TongjiParser.summarize(rows), rows);
+    var all = applyAiDelta(TongjiParser.summarize(records), records);
     var todayRows = records.filter(function (r) { return r.date === today(); });
-    var ts = TongjiParser.summarize(todayRows);
+    var ts = applyAiDelta(TongjiParser.summarize(todayRows), todayRows);
     document.getElementById('todayTotal').textContent = ts.totalQty + '（' + ts.totalCount + '条）';
     document.getElementById('allTotal').textContent = all.totalQty + '（' + all.totalCount + '条）';
     document.getElementById('filterNote').textContent = filterLabel();
@@ -485,7 +537,14 @@
     batchKeys.push(batch.fingerprint);
     batchKeys = batchKeys.slice(-500);
     saveBatchKeys();
-    importHistory.push({ ids: ids, fingerprint: batch.fingerprint, legacy: batch.legacy, addedKey: true });
+    // 存原文+无品名选择+解析器版本：升级后打开页面自动用新版重算这批，
+    // 不用用户重粘、汇总也不会停在旧版结果（v3.69）。原文只留最后一批，
+    // 防本机存储被原文撑满；超长批不存原文，靠重粘自动替换。
+    importHistory.forEach(function (e) { delete e.text; });
+    importHistory.push({ ids: ids, fingerprint: batch.fingerprint, legacy: batch.legacy, addedKey: true,
+      parserVersion: TongjiParser.version,
+      unnamedProject: batch.unnamedProject || '',
+      text: (batch.text && batch.text.length <= 120000) ? batch.text : '' });
     importHistory = importHistory.slice(-20);
     saveImportHistory();
     refreshUndoBtn();
@@ -533,7 +592,77 @@
         }, 50);
       }
     }
+    aiVerify(batch, ids);
   }
+  // AI 双重验证（v3.69）：程序先算，AI 独立复核；一致显示「AI复核
+  // 一致」，不一致自动采用 AI 修正汇总并显示改了哪几项，可一键还原
+  // 程序数。AI 超时/失败不拦统计，用程序数并提示复核未完成。
+  function aiVerify(batch, batchIds) {
+    var msg = document.getElementById('parseMsg');
+    if (!batch.text || !window.TongjiLock || !TongjiLock.api) {
+      msg.textContent += ' AI复核未完成，已用程序数。';
+      return;
+    }
+    var prog = TongjiParser.summarize(batch.found);
+    var cred = TongjiLock.credentials ? TongjiLock.credentials() : {};
+    msg.textContent += ' AI复核中…';
+    TongjiLock.api('/ai-verify', {
+      code: cred.code, token: cred.token, license: cred.license,
+      deviceId: TongjiLock.deviceId(), ua: 'jinzhi-tongji', platform: 'web',
+      text: batch.text, unnamedProject: batch.unnamedProject || '',
+      program: {
+        byProject: prog.byProject.map(function (r) { return { name: r.name, qty: r.qty }; }),
+        byCustomer: prog.byCustomer.map(function (r) { return { name: r.name, qty: r.qty }; }),
+        totalQty: prog.totalQty
+      }
+    }).then(function (r) {
+      if (!r || !r.ok || !r.corrected) {
+        msg.textContent = msg.textContent.replace(' AI复核中…', '') +
+          ' AI复核未完成，已用程序数。';
+        return;
+      }
+      if (r.agree) {
+        aiOverride = null; saveAiOverride(); showAiBox(); render();
+        msg.textContent = msg.textContent.replace(' AI复核中…', '') + ' AI复核一致。';
+        return;
+      }
+      function deltaMap(progList, aiList) {
+        var m = {}, d = {};
+        progList.forEach(function (x) { m[x.name] = x.qty; });
+        aiList.forEach(function (x) {
+          var diff = x.qty - (m[x.name] || 0);
+          if (diff) d[x.name] = diff;
+          delete m[x.name];
+        });
+        Object.keys(m).forEach(function (n) { if (m[n]) d[n] = -m[n]; });
+        return d;
+      }
+      aiOverride = {
+        ids: batchIds,
+        deltaProject: deltaMap(prog.byProject, r.corrected.byProject || []),
+        deltaCustomer: deltaMap(prog.byCustomer, r.corrected.byCustomer || []),
+        deltaTotal: (r.corrected.totalQty || 0) - prog.totalQty,
+        diffs: r.diffs || [],
+        program: {
+          byProject: prog.byProject.map(function (x) { return { name: x.name, qty: x.qty }; }),
+          byCustomer: prog.byCustomer.map(function (x) { return { name: x.name, qty: x.qty }; }),
+          totalQty: prog.totalQty
+        },
+        corrected: r.corrected
+      };
+      saveAiOverride(); showAiBox(); render();
+      msg.textContent = msg.textContent.replace(' AI复核中…', '') +
+        ' AI已修正，汇总已按 AI 数更新（原程序数可还原）。';
+    }).catch(function () {
+      msg.textContent = msg.textContent.replace(' AI复核中…', '') +
+        ' AI复核未完成，已用程序数。';
+    });
+  }
+  var btnAiRestore = document.getElementById('btnAiRestore');
+  if (btnAiRestore) btnAiRestore.onclick = function () {
+    aiOverride = null; saveAiOverride(); showAiBox(); render();
+    document.getElementById('parseMsg').textContent = '已还原程序数，AI修正已撤销。';
+  };
   var btnBatchReplace = document.getElementById('btnBatchReplace');
   if (btnBatchReplace) btnBatchReplace.onclick = function () { commitBatch('replace'); };
   var btnBatchAppend = document.getElementById('btnBatchAppend');
@@ -602,6 +731,7 @@
       if (unnamed.count > 0) {
         showUnnamedModal(unnamed, function (chosen) {
           result.records = TongjiParser.applyUnnamedProject(result.records, chosen);
+          result.unnamedProject = chosen;
           proceedBatch();
         }, function () {
           msg.textContent = '已取消，这批还没统计，文字还在框里，旧记录没动。想好了再点“识别统计”。';
@@ -615,7 +745,8 @@
       pendingBatch = {
         found: found, fingerprint: fingerprint, upgraded: upgradedRepaste,
         rawFingerprint: rawFingerprint, legacy: legacyFingerprint,
-        failedChunks: failedChunks, unrecognized: result.unrecognized
+        failedChunks: failedChunks, unrecognized: result.unrecognized,
+        text: text, unnamedProject: result.unnamedProject || ''
       };
       // 弹窗选替换/追加之前先把没认全提示亮出来，选完 commitBatch 会再亮一次
       showUnrecognized(result.unrecognized);
@@ -665,8 +796,8 @@
       // 自动换掉重叠的旧条，不叠加、不弹窗（v3.61）。
       if (records.length && found.length >= 3) {
         var ov = overlapInfo();
-        if (ov.hit >= found.length * 0.85 && ov.hit >= records.length * 0.5 &&
-            ov.todayHit >= ov.hit * 0.5) {
+        if (ov.hit >= found.length * 0.85 &&
+            ov.hit >= Math.min(records.length, found.length) * 0.5) {
           pendingBatch.upgraded = true;
           pendingBatch.replaceIds = ov.allDupIds;
           commitBatch('autoReplace');
@@ -747,6 +878,7 @@
     if (!confirm('确定清空全部统计记录吗？\n清空后 30 秒内可以撤销恢复，之后不能恢复。建议先备份导出。')) return;
     var snapshot = records, snapshotKeys = batchKeys, snapshotImports = importHistory;
     records = []; batchKeys = []; importHistory = []; lastReplaced = null; pendingBatch = null; hideBatchModal();
+    aiOverride = null; saveAiOverride(); showAiBox();
     expandedDetail = Object.create(null); expandedPerson = Object.create(null);
     refreshUndoBtn();
     saveImportHistory(); saveBatchKeys(); save(); render();
@@ -795,7 +927,7 @@
   };
 
   function summaryText() {
-    var s = TongjiParser.summarize(filtered());
+    var s = applyAiDelta(TongjiParser.summarize(filtered()), filtered());
     function lines(title, rows) {
       return title + '\n' + rows.map(function (r) {
         return r.name + unitBreakdown(r) + '：' + r.qty;
@@ -901,7 +1033,7 @@
   // 一键生成表格图片（按当前筛选）
   var TABLE_ROW_CAP = 60; // 每段最多60行：画布太高 iPhone 上会生成空白图
   function makeTableImage() {
-    var s = TongjiParser.summarize(filtered());
+    var s = applyAiDelta(TongjiParser.summarize(filtered()), filtered());
     // 末尾整体汇总区：每项目总份数（补财库三类分开，份/桶分开写），与汇总页一致
     var overall = TongjiParser.overallSummary(filtered()).map(function (r) {
       return { name: r.project, qty: r.text };
@@ -1106,7 +1238,58 @@
     };
   });
 
+  // 升级自动重算（v3.69）：存了原文的旧批，解析器版本变了就用新版
+  // 重算替换那批记录（无品名按上次弹窗选择），汇总直接是新结果，
+  // 不用重粘。没存原文的旧记录明说还是旧版算的，免得误认成新结果。
+  (function upgradeReparse() {
+    var changed = 0, staleNotice = false;
+    importHistory.forEach(function (e) {
+      var ver = e.parserVersion ||
+        (typeof e.fingerprint === 'string' && e.fingerprint.indexOf('|') > 0
+          ? e.fingerprint.split('|')[0] : '');
+      if (!ver || ver === TongjiParser.version) return;
+      var oldRecs = records.filter(function (r) { return e.ids.indexOf(r.id) >= 0; });
+      if (!oldRecs.length) return;
+      if (!e.text) { staleNotice = true; return; }
+      try {
+        var r = TongjiParser.parseWithReport(e.text);
+        var found = r.records;
+        if (TongjiParser.resolveInferredProjects) {
+          found = TongjiParser.resolveInferredProjects(found);
+        }
+        var info = TongjiParser.unnamedProjectInfo
+          ? TongjiParser.unnamedProjectInfo(found) : { count: 0 };
+        if (info.count > 0) {
+          if (!e.unnamedProject) { staleNotice = true; return; }
+          found = TongjiParser.applyUnnamedProject(found, e.unnamedProject);
+        }
+        if (!found.length) { staleNotice = true; return; }
+        var date = oldRecs[0].date || today();
+        records = records.filter(function (x) { return e.ids.indexOf(x.id) < 0; });
+        var ids = [];
+        found.forEach(function (x) {
+          x.date = date; x.id = newId(); ids.push(x.id); records.push(x);
+        });
+        var newFp = TongjiParser.batchFingerprint(e.text);
+        batchKeys = batchKeys.filter(function (k) { return k !== e.fingerprint; });
+        if (batchKeys.indexOf(newFp) < 0) batchKeys.push(newFp);
+        e.ids = ids; e.fingerprint = newFp;
+        e.parserVersion = TongjiParser.version;
+        changed++;
+      } catch (err) { staleNotice = true; }
+    });
+    if (changed) {
+      save(); saveBatchKeys(); saveImportHistory();
+      document.getElementById('parseMsg').textContent =
+        '已升级 v' + TongjiParser.version + '，旧批已自动用新版重算，下面汇总就是新结果。';
+    } else if (staleNotice && records.length) {
+      document.getElementById('parseMsg').textContent =
+        '已升级 v' + TongjiParser.version + '，下面是旧版算的记录。重新粘贴这批，会自动用新版重算替换。';
+    }
+  })();
+
   refreshUndoBtn();
+  showAiBox();
   render();
 })();
 
@@ -1197,7 +1380,7 @@
 
 /* 版本缓存刷新：查 version.json（不走缓存），有新版自动带版本号重载，防旧缓存没认姓名 */
 (function(){
-  var APP_VERSION = "3.68";
+  var APP_VERSION = "3.69";
   window.__TONGJI_VERSION__ = APP_VERSION;
   var el = document.getElementById('appVer'); if (el) el.textContent = 'v' + APP_VERSION;
   try {
