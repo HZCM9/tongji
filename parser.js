@@ -7,6 +7,10 @@
   function cnNumber(s) {
     if (!s) return null;
     if (/^\d+$/.test(s)) return parseInt(s, 10);
+    if (/^[廿卅卌]/.test(s)) {
+      var base = { '廿': 20, '卅': 30, '卌': 40 }[s[0]];
+      return base + (s.length > 1 ? (CN_DIGITS[s[1]] || 0) : 0);
+    }
     // 通用中文数字：一百零八=108、一百一十八=118、二十三=23，含繁体兩/壹拾捌
     if (/^[零〇一二两兩三四五六七八九壹贰貳叁參肆伍陆陸柒捌玖十拾百佰千仟]+$/.test(s)) {
       var total = 0, section = 0, num = 0, seen = false;
@@ -24,20 +28,53 @@
   }
   var D1 = '[一二两兩三四五六七八九壹贰貳叁參肆伍陆陸柒捌玖]';
   var NUM = '(?:\\d+|' + D1 + '[百佰][零〇一二三四五六七八九壹贰貳叁參肆伍陆陸柒捌玖十拾]*|' +
-    D1 + '?[十拾]' + D1 + '?|' + D1 + ')';
+    D1 + '?[十拾]' + D1 + '?|[廿卅卌]' + D1 + '?|' + D1 + ')';
   // 全角数字/字母转半角，粘贴时常见
   function normalizeText(s) {
-    return String(s || '').replace(/[０-９Ａ-Ｚａ-ｚ]/g, function (c) {
+    // 简印打单 normalize_emoji 移植：keycap 1️⃣->1、①->1、⑳->20、➕->+，
+    // 全角转半角；装饰 emoji 后面 stripEmoji 处理，✖ 保留当乘号
+    var t = String(s || '')
+      .replace(/([0-9])\uFE0F?\u20E3/g, '$1')
+      // 圈数字全套：①-⑳ ❶-❿ ➀-➉ ⓵-⓾ ⑴-⒇ ⒈-⒛ ⓪
+      .replace(/[⓪①-⑳❶-❿➀-➉⓵-⓾⑴-⒇⒈-⒛]/g, function (c) {
+        var code = c.codePointAt(0);
+        if (code === 0x24EA) return '0';
+        if (code >= 0x2460 && code <= 0x2473) return String(code - 0x2460 + 1);
+        if (code >= 0x2776 && code <= 0x277F) return String(code - 0x2776 + 1);
+        if (code >= 0x2780 && code <= 0x2789) return String(code - 0x2780 + 1);
+        if (code >= 0x24F5 && code <= 0x24FE) return String(code - 0x24F5 + 1);
+        if (code >= 0x2474 && code <= 0x2487) return String(code - 0x2474 + 1);
+        return String(code - 0x2488 + 1);
+      })
+      // 上标数字 ¹²³、罗马数字 Ⅰ-Ⅹ
+      .replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹]/g, function (c) {
+        return '0123456789'['⁰¹²³⁴⁵⁶⁷⁸⁹'.indexOf(c)];
+      })
+      .replace(/[ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩⅰⅱⅲⅳⅴⅵⅶⅷⅸⅹ]/g, function (c) {
+        var up = 'ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩ'.indexOf(c);
+        return String((up >= 0 ? up : 'ⅰⅱⅲⅳⅴⅵⅶⅷⅸⅹ'.indexOf(c)) + 1);
+      })
+      // 乘号变体统一成 ×，加号变体统一成 +
+      .replace(/[✗✘✳✱✲＊]/g, '×')
+      .replace(/➕/g, '+')
+      // 装饰 emoji 删掉不夹断项目和数量（🙏化太岁🙏3份）；✅🧧⚠✖ 是标记保留
+      .replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\uFE0F]/gu, function (c) {
+        return '✅🧧⚠✖'.indexOf(c) >= 0 ? c : '';
+      });
+    return t.replace(/[０-９Ａ-Ｚａ-ｚ：；，．／｜－＋]/g, function (c) {
       return String.fromCharCode(c.charCodeAt(0) - 0xFEE0);
     });
   }
 
   function stripEmoji(s) {
-    return s.replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\uFE0F]/gu, '').replace(/\s+/g, ' ').trim();
+    // 客户昵称清理：emoji、群号（070群）/（群070）不进客户名（简印打单 GROUP）
+    return s.replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\uFE0F]/gu, '')
+      .replace(/[（(]\s*(?:\d+\s*群|群\s*\d+)\s*[）)]/g, '')
+      .replace(/\s+/g, ' ').trim();
   }
 
-  var DATETIME_LINE = /^\d{4}年\d{1,2}月\d{1,2}日\s+\d{1,2}:\d{2}(?::\d{2})?$/;
-  var DATE_RE_SRC = '(?:\\d{4}年\\d{1,2}月\\d{1,2}[日号]?|\\d{2}年\\d{1,2}月\\d{1,2}[日号]|\\d{1,2}号\\s*\\d{1,2}月\\s*\\d{4}年|\\d{4}[-.]\\d{1,2}[-.]\\d{1,2}|\\d{4}\\s*\\/\\s*\\d{1,2}\\s*\\/\\s*\\d{1,2}|\\d{4}\\.\\d{4}|\\d{4}[-.]\\d{1,2}\\s+\\d{1,2}|\\d{4}\\s+\\d{1,2}\\s+\\d{1,2}|\\d{4}\\s*(?:阳历|阴历|农历|新历|旧历)?\\s*\\d{1,2}\\.\\d{1,2}(?![\\d.])|(?:阳历|阴历|农历|新历|旧历)\\s*\\d{1,2}\\.\\d{1,2}(?![\\d.])|(?:阳历|阴历|农历|新历|旧历)?\\s*[一二三四五六七八九十]+月\\d{1,2}[日号]|\\d{4}\\s*(?:年)?\\s*(?:阳历|阴历|农历|新历|旧历)\\s*\\d{1,2}月\\d{1,2}[日号]?|(?:阳历|阴历|农历|新历|旧历)\\s*\\d{1,2}月\\d{1,2}[日号])';
+  var DATETIME_LINE = /^(?:\d{4}年\d{1,2}月\d{1,2}日|\d{4}[-.]\d{1,2}[-.]\d{1,2}|\d{1,2}月\d{1,2}日|昨天|今天|前天|星期[一二三四五六日天])\s*(?:上午|下午|晚上|凌晨)?\s*\d{1,2}:\d{2}(?::\d{2})?$/;
+  var DATE_RE_SRC = '(?:(?:农历|阴历|旧历|農曆|陰曆|舊曆)\\s*\\d{4}年\\s*(?:闰|閏)?(?:正|冬|腊|臘|[一二三四五六七八九十]+)月\\s*(?:初[一二三四五六七八九十]|廿[一二三四五六七八九]?|卅[一二三四五六七八九]?|[一二三四五六七八九十]+)[日号]?|\\d{4}年\\s*(?:正|冬|腊|臘)月\\s*(?:初[一二三四五六七八九十]|廿[一二三四五六七八九]?|卅[一二三四五六七八九]?)[日号]?|\\d{4}年\\d{1,2}月\\d{1,2}[日号]?|\\d{2}年\\d{1,2}月\\d{1,2}[日号]|\\d{1,2}号\\s*\\d{1,2}月\\s*\\d{4}年|\\d{4}[-.]\\d{1,2}[-.]\\d{1,2}|\\d{4}\\s*\\/\\s*\\d{1,2}\\s*\\/\\s*\\d{1,2}|\\d{4}\\.\\d{4}|\\d{4}[-.]\\d{1,2}\\s+\\d{1,2}|\\d{4}\\s+\\d{1,2}\\s+\\d{1,2}|\\d{4}\\s*(?:阳历|阴历|农历|新历|旧历)?\\s*\\d{1,2}\\.\\d{1,2}(?![\\d.])|(?:阳历|阴历|农历|新历|旧历)\\s*\\d{1,2}\\.\\d{1,2}(?![\\d.])|(?:阳历|阴历|农历|新历|旧历)?\\s*[一二三四五六七八九十]+月\\d{1,2}[日号]|\\d{4}\\s*(?:年)?\\s*(?:阳历|阴历|农历|新历|旧历)\\s*\\d{1,2}月\\d{1,2}[日号]?|(?:阳历|阴历|农历|新历|旧历)\\s*\\d{1,2}月\\d{1,2}[日号])';
   function hasDate(s) { return new RegExp(DATE_RE_SRC).test(s); }
 
   // 项目词表：[写法, 归一名称, 默认单位]，长词在前避免被短词截断
@@ -46,7 +83,7 @@
     ['一对一补财库','普通一对一补财库','份'], ['一對一補財庫','普通一对一补财库','份'],
     ['至尊补财库','至尊补财库','份'], ['至尊補財庫','至尊补财库','份'],
     ['清水寺健康符','清水寺健康符','份'],
-    ['清水寺捐香油','清水寺捐香油','瓶'],
+    ['清水寺捐香油','清水寺捐香油','瓶'], ['捐香油','捐香油','瓶'], ['香油','香油','瓶'],
     ['全家福挂灯笼','全家福挂灯笼','份'], ['全家福掛燈籠','全家福挂灯笼','份'],
     ['全家灯笼','全家灯笼','份'], ['全家燈籠','全家灯笼','份'],
     ['爱情符','爱情符','份'], ['愛情符','爱情符','份'], ['爱情','爱情','份'], ['愛情','爱情','份'],
@@ -79,6 +116,14 @@
     ['姻缘','姻缘','份'], ['姻緣','姻缘','份'], ['求子','求子','份'],
     ['延寿','延寿','份'], ['延壽','延寿','份'],
     ['开运门','开运门','份'], ['開運門','开运门','份'],
+    ['文财神头香','财神头香','份'], ['红财神头香','财神头香','份'], ['财神头香','财神头香','份'],
+    ['河边文财神','文财神','份'], ['文财神香','文财神','份'], ['文财神','文财神','份'],
+    ['初五迎财神','迎财神','份'], ['迎财神','迎财神','份'], ['接财神','接财神','份'],
+    ['接财神法蜡','法蜡','份'], ['日日生金法蜡','法蜡','份'], ['生金法蜡','法蜡','份'],
+    ['财神法蜡','法蜡','份'], ['财神蜡烛','蜡烛','份'], ['生金蜡烛','蜡烛','份'], ['蜡烛','蜡烛','份'],
+    ['大号金身','大金身','份'], ['大金身','大金身','份'], ['金身','金身','份'],
+    ['财神金纸','财神金纸','份'], ['普通金纸','普通金纸','份'], ['小财神','小财神','份'],
+    ['金纸','金纸','份'], ['元宝','元宝','份'], ['灯笼','灯笼','份'],
     ['头香','头香','份'], ['頭香','头香','份'],
     ['财神香','财神香','份'], ['財神香','财神香','份'],
     ['铺财路','铺财路','份'], ['鋪財路','铺财路','份'],
@@ -101,17 +146,30 @@
       // 金额：599元、¥599、转账599、红包200 等，数字不算数量
       .replace(/(?:转账|轉賬|红包|紅包|付款|收款|金额|金額|价格|價格|费用|費用|已付|实付|實付|定金|尾款)\s*[:：]?\s*(?:¥|￥)?\s*\d+(?:\.\d+)?/g, blank)
       .replace(/(?:¥|￥|\$|฿)\s*\d+(?:\.\d+)?/g, blank)
-      .replace(/\d+(?:\.\d+)?\s*(?:元|块钱|塊錢|块|塊|人民币|人民幣|港币|港幣|泰铢|泰銖|铢|銖|美元|美金)/g, blank)
+      .replace(/\d+(?:\.\d+)?\s*(?:元|块钱|塊錢|人民币|人民幣|港币|港幣|泰铢|泰銖|铢|銖|美元|美金)/g, blank)
+      .replace(/\d{2,}\s*(?:块|塊)(?![\u4e00-\u9fa5])/g, blank)
       // 单价写法：599/份、599一份、599每份，599是钱不是份数
       .replace(/\d+(?:\.\d+)?\s*(?:\/|每|一)\s*(?:份|个|個|桶|张|張|根|套|盏|盞|瓶)/g, blank)
       .replace(/[零〇一二两兩三四五六七八九壹贰貳叁參肆伍陆陸柒捌玖十拾百佰千仟万萬]+\s*(?:元|块钱|塊錢|块|塊)/g, blank)
       // 手机号、小数金额、负数不算数量（生日点号日期在原文里识别，不受遮罩影响）
       .replace(/1[3-9]\d{9}/g, blank)
       .replace(/\d+\.\d+/g, blank)
-      .replace(/-\d+/g, blank)
+      .replace(/(^|[\d\s])-\d+/g, function (m) { return blank(m); })
       // 祝愿话里的健康/平安/事业/财运不算项目
       .replace(/祝[^\s，。；;\n]{0,12}?(?:健康|平安|顺利|順利|顺遂|如意|发财|發財|吉祥|幸福|快乐|快樂)/g, blank)
       .replace(/愿[^，,。；;\n]{0,20}?(?:遇贵人|遇貴人|财运好|財運好|财运滚滚|財源滾滾)[^，,。；;\n]*/g, blank)
+      // 比例写法 N对M（九对一/二对一）不算数量；一对一是补财库类别，保留
+      .replace(/(?:[0-9]+|[一二两三四五六七八九十]+)[ \t]*对[ \t]*(?:[0-9]+|[一二两三四五六七八九十]+)/g,
+        function (m) { return /^一[ \t]*对[ \t]*一$/.test(m) ? m : blank(m); })
+      // 愿望正文弱单位陷阱（简印打单同款）：一份工作/一套房/三羊开泰/一根筋/
+      // 张照片/接单/一家人平安/愿一个贵人，都不是项目数量
+      .replace(/(?:一|两|三|几)[ \t]*份[ \t]*(?:工作|事业|收入|好运|礼物|感情|爱)/g, blank)
+      .replace(/(?:一|两|三|几)[ \t]*(?:套|组)[ \t]*(?:房|衣服|数据|方案|系统|家具|化妆|首饰|餐具|工具|课程|房子|设备|软件|题|动作|练习)/g, blank)
+      .replace(/三羊开泰|三陽開泰|一根筋|一根头发|一根草/g, blank)
+      .replace(/(?:接|成交|签|开出|下|成)[ \t]*单/g, blank)
+      .replace(/张[ \t]*(?:照片|银行卡|证件|身份证)/g, blank)
+      .replace(/(?:一家人|全家|家人)[ \t]*(?:平安|健康|幸福)/g, blank)
+      .replace(/(?:愿|遇|有|来)[ \t]*(?:一|两|几)[ \t]*(?:个|位)[ \t]*(?:贵人|貴人)/g, blank)
       .replace(/身体健康|身體健康|万事如意|萬事如意|恭喜发财|恭喜發財|平安喜乐|平安喜樂|健康长寿|健康長壽|事业顺利|事業順利|事业有成|事業有成|财运亨通|財運亨通|心想事成|吉祥如意|福星高照|岁岁平安|歲歲平安|年年有余|年年有餘|大吉大利|顺顺利利|順順利利|平平安安|健健康康|平安健康|健康平安|生意兴隆|生意興隆|财源广进|財源廣進|福寿安康|福壽安康|阖家幸福|闔家幸福|全家幸福|幸福安康|诸事顺利|諸事順利|一切顺利|一切順利|好运连连|好運連連|鸿运当头|鴻運當頭/g, blank);
   }
 
@@ -130,10 +188,25 @@
     function unitOf(u, dflt) {
       if (!u) return dflt || '份';
       if (u.indexOf('桶') === 0) return '桶';
-      if (u === '瓶' || u === '盏' || u === '盞' || u === '场' || u === '場' || u === '条' || u === '條') {
-        return { '盞': '盏', '場': '场', '條': '条' }[u] || u;
-      }
+      // 简印打单单位分级移植：有实物含义的单位保留原样汇总（根/套/组/盆/包/
+      // 锭/炷/支/对/双/副…），纯计数弱单位归一成份，不混算也不丢
+      var keep = { '盞':'盏','場':'场','條':'条','組':'组','爐':'炉','錠':'锭','疊':'叠',
+        '對':'对','雙':'双','個':'份','隻':'份','塊':'份','冊':'份','壇':'份','戶':'份',
+        '兩':'份','單':'份','張':'份' };
+      if (keep[u]) return keep[u];
+      if ('瓶盏场条根套组盆包锭炷支对双副柱炉沓叠捆扎盒袋卷筒串碗盘碟杯箱篮筐罐壶挂道枚片束把封页轴牌幅粒颗'.indexOf(u) >= 0) return u;
       return '份';
+    }
+    // 强单位紧贴项目直接认；弱单位紧贴项目且后面是分隔/结尾才认
+    // （化太岁三天内 的“天”后面是愿望正文，不认，防误判，同简印打单弱单位规则）
+    var STRONG_U = '份张單单套组組盆金盆炷柱炉爐锭錠沓叠疊捆扎根支盏盞瓶场場条條桶';
+    var WEAK_U = '件个個只隻块塊包盒袋打本册冊卷筒坛壇座尊对對双雙副串碗盘盤碟杯门門道位名户戶家人次遍回天日两兩斤箱篮籃筐罐壶壺挂掛枚片束把排封页頁轴軸匹丈尺升斗担擔鼎龛牌幅粒颗顆滴丝絲缕縷股顶頂扇面鼠牛虎兔龙龍蛇马馬羊猴鸡雞狗猪豬';
+    function weakUnitOk(unit, after) {
+      if (STRONG_U.indexOf(unit) >= 0) return true;
+      if (WEAK_U.indexOf(unit) < 0) return false;
+      if (!after) return true;
+      return /^[\s，,、；;。．.+＋/／|｜:：）)】\]✖×*]/.test(after) ||
+        new RegExp('^(' + LEX_ALT + '|贵人|貴人)').test(after);
     }
     var re, m;
     var UNIT = '(份|桶金|桶|瓶|盏|盞|场|場|条|條)';
@@ -264,6 +337,28 @@
       var pn = cnNumber(m[1]);
       add((pn != null ? pn : m[1]) + '神符', cnNumber(m[2]), '份', m.index, m[0].length);
     }
+    // 双份/双倍=2份（简印打单 product_qty_text）：化太岁双份、双份消灾符
+    re = new RegExp('(' + LEX_ALT + ')[ \t]*[，,、]?[ \t]*(?:双份|双倍|雙份|雙倍)', 'g');
+    while ((m = re.exec(text))) {
+      var infoD = lexInfo(m[1]);
+      add(infoD[1], 2, infoD[2], m.index, m[0].length);
+    }
+    re = new RegExp('(?:双份|双倍|雙份|雙倍)[ \t]*(' + LEX_ALT + ')', 'g');
+    while ((m = re.exec(text))) {
+      var infoD2 = lexInfo(m[1]);
+      add(infoD2[1], 2, infoD2[2], m.index, m[0].length);
+    }
+    // 数量标签裸数字（简印打单）：化太岁 数量：3 / 份数：6 消灾符
+    re = new RegExp('(' + LEX_ALT + ')[ \t]*[，,、]?[ \t]*(?:打印份数|打印数量|数量|份数)[ \t]*[:：]?[ \t]*(' + NUM + ')(?![0-9年月日])', 'g');
+    while ((m = re.exec(text))) {
+      var infoQ = lexInfo(m[1]);
+      add(infoQ[1], cnNumber(m[2]), infoQ[2], m.index, m[0].length);
+    }
+    re = new RegExp('(?:打印份数|打印数量|数量|份数)[ \t]*[:：][ \t]*(' + NUM + ')[ \t]*(?:份)?[ \t]*(' + LEX_ALT + ')', 'g');
+    while ((m = re.exec(text))) {
+      var infoQ2 = lexInfo(m[2]);
+      add(infoQ2[1], cnNumber(m[1]), infoQ2[2], m.index, m[0].length);
+    }
     // 共N份：几个人合起来总共N份，只算一次（total 标记，分配时不按人数翻倍）
     re = new RegExp('(' + LEX_ALT + ')[ \t]*[，,、]?[ \t]*(?:一共|共|总共|總共|合计|合計)[ \t]*(' + NUM + ')[ \t]*(份|桶金|桶|瓶|盏|盞|场|場|条|條)', 'g');
     while ((m = re.exec(text))) {
@@ -283,19 +378,56 @@
     }
     // N份+项目：5份加强学业符、18份开财门、3盏供灯（要在通用 N桶 之前认，
     // 否则“健康桶2桶”的2桶会被通用规则先抢走）
-    re = new RegExp('(' + NUM + ')[ \t]*(份|瓶|盏|盞|场|場|条|條)[ \t]*(' + LEX_ALT + ')', 'g');
+    re = new RegExp('(' + NUM + ')[ \t]*([' + STRONG_U + WEAK_U + '])[ \t]*(' + LEX_ALT + ')', 'g');
     while ((m = re.exec(text))) {
+      // 防串行抢数量：供灯3盏 铺财路 的 3盏 是供灯的，数字紧贴上一个项目词时
+      // 不当下一个项目的数量（简印打单数量同行紧贴规则）
+      var beforeTxt = text.slice(Math.max(0, m.index - 8), m.index);
+      if (new RegExp('(' + LEX_ALT + ')$').test(beforeTxt)) continue;
+      // 日期陷阱：7月19日健康符 的 19日 是生日不是19份（简印打单勿误判生日）
+      if ((m[2] === '日' || m[2] === '天') && /月[ \t]*$/.test(beforeTxt)) continue;
+      if (!weakUnitOk(m[2], m[3])) continue;
       var info1 = lexInfo(m[3]);
       add(info1[1], cnNumber(m[1]), unitOf(m[2], info1[2]), m.index, m[0].length);
     }
     // 项目+N份/桶：加强学业符5份、健康桶2桶、小孩学业符*2份、供灯3盏、超度2场
-    re = new RegExp('(' + LEX_ALT + ')[ \t]*[*x×✖]?[ \t]*(' + NUM + ')[ \t]*(份|瓶|桶金|桶|个|單|单|张|張|根|套|盏|盞|场|場|条|條)', 'g');
+    re = new RegExp('(' + LEX_ALT + ')[ \t]*[*x×✖]?[ \t]*(' + NUM + ')[ \t]*(桶金|[' + STRONG_U + WEAK_U + '])', 'g');
     while ((m = re.exec(text))) {
+      var afterU = text.slice(m.index + m[0].length, m.index + m[0].length + 8);
+      if (m[3] !== '桶金' && !weakUnitOk(m[3], afterU)) continue;
       var info2 = lexInfo(m[1]);
       add(info2[1], cnNumber(m[2]), unitOf(m[3], info2[2]), m.index, m[0].length);
     }
+    // 项目与数量之间的分隔符都认：化太岁·3份/化太岁：3份/【化太岁】3份
+    re = new RegExp('(' + LEX_ALT + ')[ \t]*[】》」』）)]?[ \t]*[·•:：\\-—/|｜]?[ \t]*(' + NUM + ')[ \t]*(桶金|[' + STRONG_U + WEAK_U + '])', 'g');
+    while ((m = re.exec(text))) {
+      var afterS = text.slice(m.index + m[0].length, m.index + m[0].length + 8);
+      if (m[3] !== '桶金' && !weakUnitOk(m[3], afterS)) continue;
+      var infoS = lexInfo(m[1]);
+      add(infoS[1], cnNumber(m[2]), unitOf(m[3], infoS[2]), m.index, m[0].length);
+    }
+    // 前置乘号：3×化太岁 / ×3化太岁；N+生肖+项目：三羊化太岁（简印打单生肖单位）
+    re = new RegExp('(?:(' + NUM + ')[ \t]*[✖×✕*xX][ \t]*|[✖×✕*xX][ \t]*(' + NUM + ')[ \t]*)(' + LEX_ALT + ')', 'g');
+    while ((m = re.exec(text))) {
+      var infoP = lexInfo(m[3]);
+      add(infoP[1], cnNumber(m[1] || m[2]), infoP[2], m.index, m[0].length);
+    }
+    re = new RegExp('(' + NUM + ')[ \t]*[鼠牛虎兔龙龍蛇马馬羊猴鸡雞狗猪豬][ \t]*(' + LEX_ALT + ')', 'g');
+    while ((m = re.exec(text))) {
+      var beforeZ = text.slice(Math.max(0, m.index - 2), m.index);
+      if (/[属屬]$/.test(beforeZ)) continue;
+      var infoZ = lexInfo(m[2]);
+      add(infoZ[1], cnNumber(m[1]), infoZ[2], m.index, m[0].length);
+    }
+    // 项目N×M：化太岁3×2=6份
+    re = new RegExp('(' + LEX_ALT + ')[ \t]*(' + NUM + ')[ \t]*[✖×✕*xX][ \t]*(' + NUM + ')[ \t]*(份)?', 'g');
+    while ((m = re.exec(text))) {
+      var infoM = lexInfo(m[1]);
+      var q1 = cnNumber(m[2]), q2 = cnNumber(m[3]);
+      if (q1 != null && q2 != null) add(infoM[1], q1 * q2, infoM[2], m.index, m[0].length);
+    }
     // 项目×N（没写单位）：化太岁×2
-    re = new RegExp('(' + LEX_ALT + ')[ \t]*(?:✖️|✖|×|✕|\\*|x|X)[ \t]*(' + NUM + ')(?![\\d年月日号岁])', 'g');
+    re = new RegExp('(' + LEX_ALT + ')[ \t]*[】》」』）)]?[ \t]*(?:✖️|✖|×|✕|\\*|x|X)[ \t]*(' + NUM + ')(?![\\d年月日号岁])', 'g');
     while ((m = re.exec(text))) {
       var info3 = lexInfo(m[1]);
       add(info3[1], cnNumber(m[2]), info3[2], m.index, m[0].length);
@@ -351,12 +483,19 @@
         add(item[1], 1, item[2], mm.index, mm[0].length);
       }
     });
-    return out.sort(function (a, b) { return a.index - b.index; });
+    out.sort(function (a, b) { return a.index - b.index; });
+    // 数量单独一行 + 全文只有一个裸项目：数量归这个项目（3根\n法蜡=法蜡3根）
+    var ql = text.match(new RegExp('(?:^|\\n)[ \\t]*(' + NUM + ')[ \\t]*(根|份|张|套|组|单|盆|桶)[ \\t]*(?:\\n|$)'));
+    if (ql && out.length === 1 && out[0].qty === 1) {
+      var qn = cnNumber(ql[1]);
+      if (qn != null && qn > 0) { out[0].qty = qn; out[0].unit = unitOf(ql[2], out[0].unit); }
+    }
+    return out;
   }
 
   // 闲聊/备注行：返图、转单、清水备注、语音图片占位、@人、安排等，
   // 不是订单也不当发送人昵称（“都是化太岁”这类统一项目行除外）
-  var CHAT_RE = /(返图|返圖|转单|轉單|已转|清水|没有生日|沒有生日|写地址|寫地址|anpai|安排|麻烦|麻煩|谢谢|謝謝|好嘞|好的|收到|转了|轉了|写好了|寫好了|来不及|來不及|你们返|你們返|现在返|下午.*拿|去拿|已转单|转单了|问问她|問問她|其他的你|这个不是|這個不是|不是清水|健康是|龙莲|龍蓮|光恩寺|皇恩寺|寺庙拍照|寺廟拍照|补一下|補一下|没找到|沒找到|让叔叔|讓叔叔|让阿姨|讓阿姨|叔叔写|叔叔寫|黄进转|黃進轉|前面.*转单|这里开始|這裡開始|做那里的|做那裡的|亲\s|親\s|其他.*等.*转单|昨天群里|群里下单|群裡下单|姐，|给我安排|給我安排|两点钟|兩點鐘|我自己去|正常算钱|正常算錢|自己返|我返图|去的路上|在阿姨这里|在阿姨這裡|晚点来拿|晚點來拿|晚点去拿|晚點去拿)/;
+  var CHAT_RE = /(漏返图|已返图|未返图|返图|修改信息|改信息|补打|重打|补发|退款|加急|催单|漏单|错单|售后|原图|长视频|短视频|拍视频|拍照片|行呢|丢错了|我确认一下|确认一下|在吗|哈哈|等一下|稍等|马上给|拿乱|没问题|可以的|辛苦了|返圖|转单|轉單|已转|清水|没有生日|沒有生日|写地址|寫地址|anpai|安排|麻烦|麻煩|谢谢|謝謝|好嘞|好的|收到|转了|轉了|写好了|寫好了|来不及|來不及|你们返|你們返|现在返|下午.*拿|去拿|已转单|转单了|问问她|問問她|其他的你|这个不是|這個不是|不是清水|健康是|龙莲|龍蓮|光恩寺|皇恩寺|寺庙拍照|寺廟拍照|补一下|補一下|没找到|沒找到|让叔叔|讓叔叔|让阿姨|讓阿姨|叔叔写|叔叔寫|黄进转|黃進轉|前面.*转单|这里开始|這裡開始|做那里的|做那裡的|亲\s|親\s|其他.*等.*转单|昨天群里|群里下单|群裡下单|姐，|给我安排|給我安排|两点钟|兩點鐘|我自己去|正常算钱|正常算錢|自己返|我返图|去的路上|在阿姨这里|在阿姨這裡|晚点来拿|晚點來拿|晚点去拿|晚點去拿)/;
   function isChatLine(t) {
     t = (t || '').trim();
     if (!t) return true;
@@ -364,6 +503,12 @@
     if (/^@/.test(t)) return true;
     if (/^(都是|全部都是|每人都是|个个都是)\s*(?!清水)/.test(t) && scanProjects(t).length) return false;
     if (hasDate(t)) return false; // 带生日的行是订单，不当闲聊
+    // 防误杀（简印打单 _has_order_signal）：带项目+明确数量的行不当闲聊，
+    // 取消/改单行不当闲聊（要绑上一单判断）
+    if (/(取消|暂缓|先别|退单|改单|改成|换成)/.test(t)) return false;
+    if (scanProjects(t).length &&
+        new RegExp('(?:\\d+|[一二两三四五六七八九十]+)[ \\t]*(?:份|张|单|套|组|根|盆|桶)').test(t) &&
+        !/(返图|转单|清水)/.test(t)) return false;
     return CHAT_RE.test(t);
   }
   // 汇总行：整行只有“项目简称+数字”多项（贵人8，消灾3，太岁2，爱情1），
@@ -371,7 +516,14 @@
   function isSummaryLine(t) {
     t = (t || '').trim().replace(/^[，,、\s]+|[，,、\s]+$/g, '');
     if (!t || hasDate(t)) return false;
-    if (/^(合计|合計|总计|總計|汇总|匯總|一共|总共|總共)\s*[:：]/.test(t)) return true;
+    if (/^(合计|合計|总计|總計|汇总|匯總|一共|总共|總共|共计|共計)\s*[:：]/.test(t)) return true;
+    // 合计化太岁5份 / 化太岁合计5份 / 家庭3套：整行汇总，不重复计
+    // （简印打单 _drop_family_summary：汇总与分项相等删汇总行）
+    var sumRe = new RegExp('^(?:合计|合計|总计|總計|汇总|匯總|一共|总共|總共|共计|共計|家庭)[ \\t]*[:：]?[ \\t]*(?:' +
+      LEX_ALT + '|贵人|貴人)?[ \\t]*(?:\\d+|[一二两三四五六七八九十百]+)[ \\t]*(?:份|张|单|套|组|根|盆|桶金|桶|瓶|盏)?[。．.]?$');
+    if (sumRe.test(t)) return true;
+    var sumRe2 = new RegExp('^(?:' + LEX_ALT + '|贵人|貴人)[ \\t]*(?:合计|合計|总计|總計|共计|共計)[ \\t]*(?:\\d+|[一二两三四五六七八九十百]+)[ \\t]*(?:份|张|单|套|组|根|盆|桶金|桶|瓶|盏)?[。．.]?$');
+    if (sumRe2.test(t)) return true;
     var parts = t.split(/[，,、；;]+/).filter(Boolean);
     if (parts.length < 3) return false;
     return parts.every(function (p) {
@@ -533,6 +685,12 @@
 
   // 碎片行：日期/出生年月日/时间/纯项目单独一行，没有姓名，归上一人。
   // 都是X、取消/改单、汇总、闲聊、神符/桶等特殊口径不算碎片，走原逻辑
+  // 数量单独一行（3根/2套）：是下一单/上一单的数量标记，不是客户昵称
+  // （简印打单 split_qty_lead）
+  function isQtyLeadLine(t) {
+    return new RegExp('^[ \\t]*(?:\\d+|[一二两三四五六七八九十百]+)[ \\t]*(?:根|份|张|套|组|单|盆|桶)[ \\t]*$')
+      .test((t || '').trim());
+  }
   function isFragmentLine(t) {
     t = (t || '').trim();
     if (!t) return false;
@@ -541,6 +699,7 @@
     if (/(取消|暂缓|暫緩|先别|先不|暂停|不要了|退单|改单|修改|更正|改成|换成)/.test(t)) return false;
     if (/删.*重复|重复.*删/.test(t)) return false;
     if (isAttrOnlyLine(t)) return true;
+    if (isQtyLeadLine(t)) return true;
     var projects = scanProjects(t);
     if (hasDate(t)) {
       return !findPersons(t, projects).length &&
@@ -548,9 +707,8 @@
     }
     if (projects.length) {
       if (findNameNoDate(t, projects).length) return false;
-      return projects.every(function (p) {
-        return !/神符$/.test(p.project) && !p.bareBucket;
-      });
+      // 补财库9桶金这类裸桶纯项目行也是碎片，归最近人；18神符口径待确认除外
+      return projects.every(function (p) { return !/神符$/.test(p.project); });
     }
     return false;
   }
@@ -579,7 +737,7 @@
   function parseSenderLine(line, nextLine, nextNextLine) {
     var t = line.trim();
     if (!t || DATETIME_LINE.test(t)) return null;
-    if (isChatLine(t) || isSummaryLine(t)) return null;
+    if (isChatLine(t) || isSummaryLine(t) || isQtyLeadLine(t)) return null;
     // 姓名+性别/生肖行、性别/生肖/时间行是订单里的人，不是发送人昵称
     if (isPersonOnlyLine(t) || isAttrOnlyLine(t)) return null;
     // 标签姓名行、姓名：性别/生日/项目（冒号分隔）是订单里的人，不是客户昵称
@@ -599,6 +757,15 @@
     if (/^[✅🧧（(]/.test(t) || /^(星期|周)[一二三四五六日天]$/.test(t)) return null;
     // 取消/改单行不是发送人昵称（退单：/不要了：也不能当客户名，否则取消会丢）
     if (/^(取消|暂缓|暫緩|先别做|先別做|先别打|先別打|先不做|先不要|暂停|暫停|不要了|不做了|不用了|不用做|作废|作廢|退单|退單|改单|改單|修改|更正|改成|改为|改為|换成|換成)/.test(t)) return null;
+    // 昵称单独一行带冒号（阿珍小店：）：下一行是订单正文时是发送人
+    // （简印打单 is_sender_line：2字纯中文保守不当发送人，防删人名）
+    var colonOnly = t.match(/^(.{1,30}?)\s*[:：]\s*$/);
+    if (colonOnly && (hasDate((nextLine || '') + '\n' + (nextNextLine || '')) || scanProjects((nextLine || '') + '\n' + (nextNextLine || '')).length) &&
+        !/(姓名|性别|愿望|心愿|生日|出生|属相|生肖|地址|电话|项目|取消|售后)/.test(colonOnly[1]) &&
+        !isPersonOnlyLine(colonOnly[1].trim()) &&
+        (colonOnly[1].trim().length >= 3 || /[A-Za-z0-9\-_|｜（(]/.test(colonOnly[1]))) {
+      return { customer: stripEmoji(colonOnly[1]), rest: '' };
+    }
     var m = t.match(/^(.{1,30}?)[（(]\s*\d{3,}\s*[）)]\s*[:：]\s*(.*)$/);
     if (m) return { customer: stripEmoji(m[1]), rest: m[2] || '' };
     m = t.match(/^(.{1,30}?)\s+\d{1,2}:\d{2}(?::\d{2})?\s*[:：]?\s*(.*)$/);
@@ -864,7 +1031,7 @@
       var linePersonOnly = !lineDate && isPersonOnlyLine(line);
       // 性别/生肖/出生时间单独一行，归上一人
       var lineAttrOnly = isAttrOnlyLine(line);
-      var keep = lineDate || lineProj || /姓名|名字/.test(line) || lineCancelChange || linePersonOnly || lineAttrOnly || lineAddrPerson ||
+      var keep = isQtyLeadLine(line) || lineDate || lineProj || /姓名|名字/.test(line) || lineCancelChange || linePersonOnly || lineAttrOnly || lineAddrPerson ||
         explicitNames(line).length > 0 ||
         /删.*重复|重复.*删/.test(line) ||
         (isPureNameLine(line) && idx + 1 < rawLines.length &&
@@ -904,9 +1071,7 @@
         var lineProjectOnly = lineProj && !lineDate &&
           !findNameNoDate(line, lineProjects).length &&
           // 18神符/桶这类数量口径待确认的特殊行不合并，仍单独报核对
-          lineProjects.every(function (p) {
-            return !/神符$/.test(p.project) && !p.bareBucket;
-          });
+          lineProjects.every(function (p) { return !/神符$/.test(p.project); });
         var lineAllSame = /^(都是|全部都是|全部|每人都是|个个都是|都)\s*/.test(line) && lineProj;
         var nextLine = rawLines[idx + 1] || '';
         var nextIsPerson = hasDate(nextLine) &&
@@ -978,10 +1143,52 @@
     return runs;
   }
 
-  // 日期不对 / 属相和生日对不上：进未识别提醒（记录照常算，人工核对）
+  // 防错校验（简印打单 order_warnings 移植）：敏感字、生僻/繁体字、
+  // 农历日期不存在，只提醒核对，不拦截、不删字、不改记录
+  var SENSITIVE = ['死亡','病死','绝症','癌症','血光之灾','血光','丧事','出丧','灾难',
+    '祸害','破产','离婚','穷困','贫穷','瘫痪','自杀','跳楼','车祸','横死','夭折','流产','坐牢','入狱'];
+  var SENSITIVE_OK = ['不死心','死心塌地','亡羊补牢','丧气','祛病','治病','病好','无病',
+    '没病','负债清零','债务清零','消灾','化灾','避祸','脱贫','不穷','消灾符'];
+  var RARE_TRAD = '龘麤鱻灥靐齉齾爩麣讟钃鸜麷體國萬歲壽禱靈寶發財運門開關閉點燈燭籤蔔龜龍鳳鶴鷹鵬鯉鱸鱗鱷';
   function validateEntry(entry, report) {
     if (!report) return;
     var first = entry.split('\n')[0];
+    var sensText = entry;
+    SENSITIVE_OK.forEach(function (ok) { sensText = sensText.split(ok).join(''); });
+    SENSITIVE.forEach(function (w) {
+      if (sensText.indexOf(w) >= 0) {
+        report.unrecognized.push(first + '（正文里有「' + w + '」，看一眼要不要改）');
+      }
+    });
+    var rare = [];
+    for (var ri = 0; ri < entry.length; ri++) {
+      if (RARE_TRAD.indexOf(entry[ri]) >= 0 && rare.indexOf(entry[ri]) < 0) rare.push(entry[ri]);
+    }
+    if (rare.length) {
+      report.unrecognized.push(first + '（有生僻/繁体字「' + rare.join('') + '」，请核对）');
+    }
+    // 农历中文日期：月份/日子不存在提醒；农历年份属相直接核对
+    var lunarM = entry.match(/(?:农历|阴历|旧历|農曆|陰曆|舊曆)\s*(\d{4})年\s*(?:闰|閏)?(正|冬|腊|臘|[一二三四五六七八九十]+)月\s*(初[一二三四五六七八九十]|廿[一二三四五六七八九]?|卅[一二三四五六七八九]?|[一二三四五六七八九十]+)[日号]?/);
+    if (lunarM) {
+      var lMon = { '正':1,'冬':11,'腊':12,'臘':12 }[lunarM[2]] || cnNumber(lunarM[2]);
+      var lDayRaw = lunarM[3];
+      var lDay = lDayRaw.indexOf('初') === 0 ? cnNumber(lDayRaw.slice(1))
+        : lDayRaw.indexOf('廿') === 0 ? 20 + (cnNumber(lDayRaw.slice(1)) || 0)
+        : lDayRaw.indexOf('卅') === 0 ? 30 + (cnNumber(lDayRaw.slice(1)) || 0)
+        : cnNumber(lDayRaw);
+      if (!lMon || lMon < 1 || lMon > 12 || !lDay || lDay < 1 || lDay > 30) {
+        report.unrecognized.push(first + '（农历日期不对，请核对）');
+      }
+      var lz = entry.match(/[属屬]([鼠牛虎兔龙龍蛇马馬羊猴鸡雞狗猪豬])/);
+      if (lz) {
+        var tradZ2 = { '龍':'龙','馬':'马','雞':'鸡','豬':'猪' };
+        var lzz = tradZ2[lz[1]] || lz[1];
+        var lexp = ZODIAC[((+lunarM[1] - 4) % 12 + 12) % 12];
+        if (lzz !== lexp) {
+          report.unrecognized.push(first + '（属相和生日对不上，请核对）');
+        }
+      }
+    }
     var re = /(\d{4})年(\d{1,2})月(\d{1,2})[日号]?|(\d{2})年(\d{1,2})月(\d{1,2})[日号]|(\d{1,2})号\s*(\d{1,2})月\s*(\d{4})年|(\d{4})[-.\/](\d{1,2})[-.\/](\d{1,2})|(\d{4})\.(\d{2})(\d{2})/g;
     var dates = [], m;
     while ((m = re.exec(entry))) {
@@ -1146,6 +1353,25 @@
   function parseEntry(customer, entry, records, report) {
     var scanned = scanProjects(entry);
     var projects = applyCancelChange(entry, scanned);
+    // 数量防错（简印打单 find_copies）：0份提醒是不是取消；同条同项目
+    // 数量冲突提醒核对（不静默相加装没事，记录照常出，人工改）
+    if (report) {
+      var qtyByProject = Object.create(null);
+      projects.forEach(function (p) {
+        if (p.qty === 0) {
+          report.unrecognized.push(entry.split('\n')[0] + '（' + p.project + '数量是0，请核对是不是取消）');
+        }
+        if (p.qty > 500) {
+          report.unrecognized.push(entry.split('\n')[0] + '（' + p.project + p.qty + p.unit + '数量过大，请核对是不是金额）');
+        }
+        var qk = p.project + '|' + p.unit;
+        if (qtyByProject[qk] != null && qtyByProject[qk] !== p.qty && !p.total && !p.couple) {
+          report.unrecognized.push(entry.split('\n')[0] + '（' + p.project + '数量冲突' +
+            qtyByProject[qk] + p.unit + '/' + p.qty + p.unit + '，请核对）');
+        }
+        qtyByProject[qk] = p.qty;
+      });
+    }
     if (scanned.length && !projects.length) return; // 取消/暂缓/先别做：不算，也不报未识别
     validateEntry(entry, report);
     var persons = findPersons(entry, projects);
@@ -1240,7 +1466,8 @@
   // 每个人算该项目一份；行尾 ✖️两份/✖️四方/✖️1份/✖️3瓶 覆盖数量。
   var MULT_RE = new RegExp('(?:✖️|✖|×|✕|\\*|x|X)\\s*(' + NUM + ')\\s*(份|瓶|桶金|桶|方|个|单|张)?');
   function parseGroupedMessage(msg, records, report) {
-    if (msg.body.indexOf('🧧') < 0) return false;
+    // 🧧 在行首才是分组项目段；行中间的 🧧（张小明…🧧化太岁3份）走普通解析
+    if (!/^\s*[✅🧧]/m.test(msg.body)) return false;
     var customer = msg.customer || '';
     var current = null; // {project, qty, unit, total, recordStart, persons}
     var totalPersons = [];
@@ -1356,6 +1583,21 @@
       }
       if (line.indexOf('🧧') >= 0) { setProject(line.slice(line.indexOf('🧧') + 2)); return; }
       if (isAddressLine(line) && !hasDate(line)) return;
+      // 分组里纯项目行（消灾符/补财库9桶金单独一行）：归本段最近的人；
+      // 本段还没人就当新项目段，等下面的人（绝不丢、绝不无名）
+      var groupedPure = pureProjectsOf(line);
+      if (groupedPure) {
+        if (current && current.persons.length && !suppressed) {
+          var lastGroupedPerson = current.persons[current.persons.length - 1].name;
+          groupedPure.forEach(function (gp) {
+            records.push({ customer: customer, person: lastGroupedPerson,
+              project: gp.project, qty: gp.qty, unit: gp.unit });
+          });
+        } else if (!suppressed) {
+          setProject(line);
+        }
+        return;
+      }
       // 单独一行取消/暂缓/先别做：上一段项目整段不算，下面的人行也不算
       if (/^(取消|暂缓|暫緩|先别做|先別做|先别打|先別打|先不做|先不要|暂停|暫停|不要了|不做了|不用了|不用做|作废|作廢|退单|退單|这单取消|這一單取消)[。！!]?$/.test(line)) {
         if (current && current.recordStart != null) records.length = current.recordStart;
@@ -1417,6 +1659,29 @@
     // 不同客户不串。整批都没有这个客户的人时才保留合单+核对提醒。
     var lastPersonByCustomer = Object.create(null);
     var pendingProjByCustomer = Object.create(null);
+    // 纯项目条（消灾符/补财库9桶金）任何位置归最近的人：发送人换了/没发送人/
+    // 分组客户名不同时，同客户找不到就归全批最近一个人，不生成无名条
+    var lastPersonOverall = null; // {person, customer}
+    var heldStack = []; // 跨消息取消/暂缓撤下的记录，不取消/继续做时恢复
+    function takeQueue(map, cust) {
+      if (map[cust || ''] && map[cust || ''].length) return map[cust || ''];
+      var keys = Object.keys(map);
+      for (var i = 0; i < keys.length; i++) {
+        if (map[keys[i]] && map[keys[i]].length) return map[keys[i]];
+      }
+      return null;
+    }
+    function removeRecords(list) {
+      list.forEach(function (r) {
+        var at = records.indexOf(r);
+        if (at < 0) return;
+        records.splice(at, 1);
+        entryHistory.forEach(function (h) {
+          if (h.start > at) h.start--;
+          if (h.end > at) h.end--;
+        });
+      });
+    }
     // 日期条配对：姓名先发（还没日期/项目）的人按客户排队，日期条按顺序配最早的；
     // 日期先发时排队等同客户下一个人。中间夹闲聊/别的客户都不中断、不串人。
     var pendingNameByCustomer = Object.create(null);
@@ -1455,14 +1720,17 @@
       });
       if (!persons.length) return;
       // 日期条在人前面排队：按顺序配这批出现的人（FIFO，不串人）
-      var dateQueue = pendingDateByCustomer[fallbackCustomer || ''];
+      var dateQueue = takeQueue(pendingDateByCustomer, fallbackCustomer || '');
       if (dateQueue && dateQueue.length) {
         persons.forEach(function (person) {
           if (!dateQueue.length) return;
           var dq = dateQueue.shift();
           assignDateProjects(person, fallbackCustomer || '', dq.projects);
         });
-        if (!dateQueue.length) delete pendingDateByCustomer[fallbackCustomer || ''];
+        // 队列已空，清理所有空队列键
+        Object.keys(pendingDateByCustomer).forEach(function (k) {
+          if (!pendingDateByCustomer[k].length) delete pendingDateByCustomer[k];
+        });
       }
       // 这批人已经带日期或真项目，不再等日期配对
       if (entryInfo && (entryInfo.hasDate ||
@@ -1471,7 +1739,7 @@
           dequeuePendingName(fallbackCustomer || '', person);
         });
       }
-      var queue = pendingProjByCustomer[fallbackCustomer || ''];
+      var queue = takeQueue(pendingProjByCustomer, fallbackCustomer || '');
       if (queue && queue.length) {
         var first = persons[0];
         var firstRec = slice.filter(function (r) { return r.person === first; })[0];
@@ -1489,7 +1757,9 @@
           records.push({ customer: firstRec ? firstRec.customer : (fallbackCustomer || ''),
             person: first, project: p.project, qty: p.qty, unit: p.unit });
         });
-        delete pendingProjByCustomer[fallbackCustomer || ''];
+        Object.keys(pendingProjByCustomer).forEach(function (k) {
+          if (pendingProjByCustomer[k] === queue) delete pendingProjByCustomer[k];
+        });
       }
       slice.forEach(function (r) {
         if (r.person && r.person !== '合单') {
@@ -1497,9 +1767,94 @@
         }
       });
       lastPersonByCustomer[fallbackCustomer || ''] = persons[persons.length - 1];
+      var lastRec = slice.filter(function (r) {
+        return r.person === persons[persons.length - 1];
+      })[0];
+      lastPersonOverall = { person: persons[persons.length - 1],
+        customer: lastRec ? (lastRec.customer || '') : (fallbackCustomer || '') };
     }
     mergedMsgs.forEach(function (msg) {
+      // 跨消息取消/暂缓/恢复（简印打单售后取消单）：单独一条“取消/先别做/
+      // 售后：取消 张小明 化太岁”撤掉前面对应的单；“不取消/继续做”恢复。
+      // 带生日的整单取消走条目内逻辑，不在这里拦截
+      var msgBodyTrim = (msg.body || '').trim();
+      if (msgBodyTrim && !hasDate(msgBodyTrim) && !/[🧧✅]/.test(msgBodyTrim)) {
+        var isResume = /(不取消|继续做|继续打印|继续返|恢复打印|恢复做|接着做|接着打印|照常做|照常打|正常做)/.test(msgBodyTrim);
+        var isCancelMsg = CANCEL_RE.test(msgBodyTrim) && !CHANGE_RE.test(msgBodyTrim);
+        if (isResume && msgBodyTrim.length <= 20 && !scanProjects(msgBodyTrim).length) {
+          var held = null;
+          for (var hi = heldStack.length - 1; hi >= 0; hi--) {
+            if (!msg.customer || heldStack[hi].customer === msg.customer ||
+                heldStack[hi].customer === '') { held = heldStack.splice(hi, 1)[0]; break; }
+          }
+          if (!held && heldStack.length) held = heldStack.pop();
+          if (held) held.records.forEach(function (r) { records.push(r); });
+          return; // 恢复指令本身不是订单，不生成“继续做”这种假人
+        }
+        if (isCancelMsg) {
+          var mentionedPersons = [];
+          records.forEach(function (r) {
+            if (r.person && r.person !== '合单' &&
+                msgBodyTrim.indexOf(r.person) >= 0 &&
+                mentionedPersons.indexOf(r.person) < 0) mentionedPersons.push(r.person);
+          });
+          var mentionedProjects = scanProjects(msgBodyTrim).map(function (x) { return x.project; });
+          var pureDirective = msgBodyTrim.replace(/[。！!\s]/g, '').length <= 10;
+          var candidates = records.filter(function (r) {
+            if (mentionedPersons.length && mentionedPersons.indexOf(r.person) < 0) return false;
+            if (mentionedProjects.length && mentionedProjects.indexOf(r.project) < 0) return false;
+            return mentionedPersons.length > 0 || mentionedProjects.length > 0;
+          });
+          if (!candidates.length && pureDirective) {
+            // 没指名：撤最近一单（同客户优先，没有就全批最近一单）
+            var lastHist = null;
+            for (var ei = entryHistory.length - 1; ei >= 0; ei--) {
+              var sliceH = records.slice(entryHistory[ei].start, entryHistory[ei].end);
+              if (sliceH.length && (!msg.customer ||
+                  sliceH.some(function (r) { return r.customer === msg.customer; }))) {
+                lastHist = sliceH; break;
+              }
+            }
+            candidates = lastHist || (records.length ? [records[records.length - 1]] : []);
+          }
+          if (candidates.length) {
+            heldStack.push({ customer: msg.customer || '', records: candidates.slice() });
+            removeRecords(candidates);
+            return;
+          }
+          if (pureDirective) {
+            if (report) {
+              report.unrecognized.push(msgBodyTrim.split('\n')[0] +
+                '（前面没有订单，请核对要取消哪一单）');
+            }
+            return;
+          }
+          // 指名的人/项目前面没有：提醒核对，不静默（简印打单对不上暂停）
+          if ((mentionedPersons.length || mentionedProjects.length) && report) {
+            report.unrecognized.push(msgBodyTrim.split('\n')[0] +
+              '（取消的内容对不上前面的订单，请核对）');
+            return;
+          }
+        }
+      }
       var groupedStart = records.length;
+      // 单项目汇总行与前面明细对不上提醒（家庭汇总同理）：汇总行本身不重复计
+      if (report && records.length) {
+        msgBodyTrim.split('\n').forEach(function (line) {
+          var lt = line.trim();
+          if (!isSummaryLine(lt)) return;
+          var sps = scanProjects(lt);
+          if (sps.length !== 1) return;
+          var prior = records.filter(function (r) {
+            return r.project === sps[0].project && r.unit === sps[0].unit &&
+              (!msg.customer || r.customer === msg.customer);
+          }).reduce(function (sum, r) { return sum + r.qty; }, 0);
+          if (prior > 0 && prior !== sps[0].qty) {
+            report.unrecognized.push(lt + '（汇总' + sps[0].qty + sps[0].unit +
+              '和前面明细' + prior + sps[0].unit + '对不上，请核对）');
+          }
+        });
+      }
       if (parseGroupedMessage(msg, records, report)) {
         noteAndFlush(groupedStart, msg.customer || '');
         return;
@@ -1588,7 +1943,8 @@
           validateEntry(entry, report);
           var nameQueue = pendingNameByCustomer[dateCust];
           var dateOwner = nameQueue && nameQueue.length ? nameQueue.shift() :
-            lastPersonByCustomer[dateCust];
+            (lastPersonByCustomer[dateCust] ||
+             (lastPersonOverall && lastPersonOverall.person));
           if (dateOwner) {
             assignDateProjects(dateOwner, dateCust, dateProjects);
           } else {
@@ -1604,10 +1960,13 @@
         var pureProjects = pureProjectsOf(entry);
         if (pureProjects) {
           var custKey = msg.customer || '';
-          var ownerPerson = lastPersonByCustomer[custKey];
+          var ownerPerson = lastPersonByCustomer[custKey] ||
+            (lastPersonOverall && lastPersonOverall.person);
+          var ownerCustomer = lastPersonByCustomer[custKey] ? custKey
+            : (lastPersonOverall ? lastPersonOverall.customer : custKey);
           if (ownerPerson) {
             pureProjects.forEach(function (p) {
-              records.push({ customer: custKey, person: ownerPerson,
+              records.push({ customer: ownerCustomer, person: ownerPerson,
                 project: p.project, qty: p.qty, unit: p.unit });
             });
             entryHistory.push({ start: entryStart, end: records.length });
