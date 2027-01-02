@@ -350,6 +350,8 @@
       '这批新识别：' + infoText(pendingBatch.found, false) + '\n' +
       '不选清楚会叠在一起，数量就算错了。\n' +
       '默认选「替换」：清掉旧的，只算这批。' +
+      '\n这批新汇总：' + TongjiParser.summarize(pendingBatch.found).byProject
+        .slice(0, 8).map(function (r) { return r.name + r.qty; }).join('、') +
       (pendingBatch.upgraded
         ? '\n这批旧版算过，已用新版自动重算；选「替换」只算新结果。' : '') +
       (sameCustomer && !pendingBatch.upgraded ? '\n和旧记录有同客户，如果这批是同一批的后半段，选「追加」。' : '');
@@ -397,7 +399,9 @@
     render();
     if (mode === 'replace' && hadOld) {
       lastReplaced = { fingerprint: batch.fingerprint, snapshot: snapshot };
-      msg.textContent = '已替换旧记录，只统计这批 ' + found.length + ' 条。' +
+      msg.textContent = (batch.upgraded
+        ? '已用 v' + TongjiParser.version + ' 自动重算并替换旧结果，只统计这批 '
+        : '已替换旧记录，只统计这批 ') + found.length + ' 条。' +
         (batch.failedChunks ? '（有 ' + batch.failedChunks + ' 段没认出来，已跳过）' : '');
       showUndo('已清旧记录 ' + hadOld + ' 条，只算这批', function () {
         if (!lastReplaced) return;
@@ -453,7 +457,8 @@
     // 重算（选「替换」只算新结果），免得升级后汇总还是旧的。
     var fingerprint = TongjiParser.batchFingerprint(text);
     if (batchKeys.indexOf(fingerprint) >= 0) {
-      msg.textContent = '这批已经导入过了，没有重复统计。要重新导入，先撤销上次导入或清空全部。';
+      msg.textContent = '这批已经用 v' + TongjiParser.version +
+        ' 算过了，下面汇总就是新结果，没有重复统计。要重新导入，先撤销上次导入或清空全部。';
       return;
     }
     var rawFingerprint = TongjiParser.batchFingerprintRaw
@@ -484,8 +489,13 @@
         legacy: TongjiParser.batchFingerprintLegacy(text),
         failedChunks: failedChunks, unrecognized: result.unrecognized
       };
-      // 没旧记录直接算；有旧记录先问替换还是追加，默认推荐替换，防叠加算错
-      if (records.length) showBatchModal();
+      // 旧版算过的同一批、且当前记录就是那一批：新版自动替换旧结果，
+      // 不用再点弹窗，免得没点替换汇总还是旧的以为没修好（v3.60）；
+      // 撤销上次导入可恢复旧结果。记录里还有别的批时仍弹窗选。
+      var onlyThatBatch = upgradedRepaste && importHistory.length === 1 &&
+        records.length === importHistory[0].ids.length;
+      if (onlyThatBatch) commitBatch('replace');
+      else if (records.length) showBatchModal();
       else commitBatch('append');
     }
     var ci = 0;
@@ -951,9 +961,12 @@
         if (len !== lastLen) { lastLen = len; stable = 0; waitStable(); return; }
         stable++;
         if (stable < 2) { waitStable(); return; }
-        if (!pasteWasEmpty) {
+        // 框里有旧文字也自动识别：粘了新批却没点识别、汇总还是旧的，
+        // 是最容易误以为没更新的坑（v3.60）。弹窗开着时先选完再粘。
+        var modal = document.getElementById('batchModal');
+        if (modal && !modal.classList.contains('hidden')) {
           document.getElementById('parseMsg').textContent =
-            '已粘贴。检查没问题后点“识别统计”。';
+            '先在弹窗里选「替换」或「追加」，再粘下一批。';
           return;
         }
         pasteWasEmpty = false;
@@ -986,7 +999,7 @@
 
 /* 版本缓存刷新：查 version.json（不走缓存），有新版自动带版本号重载，防旧缓存没认姓名 */
 (function(){
-  var APP_VERSION = "3.59";
+  var APP_VERSION = "3.60";
   window.__TONGJI_VERSION__ = APP_VERSION;
   var el = document.getElementById('appVer'); if (el) el.textContent = 'v' + APP_VERSION;
   try {

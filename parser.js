@@ -2089,7 +2089,7 @@
   // 指纹带版本号：升级后同一批重粘指纹不同，防叠加自动放行用新版重算，
   // 不再被旧版指纹挡住留旧汇总；同版本内重复粘仍挡。旧版无版本指纹
   // 等于 batchFingerprintRaw，app 靠它认出「旧版算过、这次是重算」。
-  var PARSER_VERSION = '3.59';
+  var PARSER_VERSION = '3.60';
   function batchFingerprintRaw(text) { return fingerprintOf(normalizeBatch(text)); }
   function batchFingerprint(text) {
     return PARSER_VERSION + '|' + batchFingerprintRaw(text);
@@ -2166,13 +2166,23 @@
         multisetSubset(cur.dates, prev.dates);
     }
     function normDates(body) {
-      return (body.match(new RegExp(DATE_RE_SRC, 'g')) || []).map(function (d) {
-        var g = d.match(/\d+/g) || [];
+      // 只认生日：未来日期、做单/下单日期不是生日，不能挡子集去重
+      var out = [], re = new RegExp(DATE_RE_SRC, 'g'), m, now = new Date();
+      while ((m = re.exec(body))) {
+        var around = body.slice(Math.max(0, m.index - 6), m.index) + '|' +
+          body.slice(m.index + m[0].length, m.index + m[0].length + 6);
+        if (/(做|下单|订单日期|今天|明天|后天|吉日)/.test(around)) continue;
+        var g = m[0].match(/\d+/g) || [];
         if (g.length === 1 && g[0].length === 8) {
           g = [g[0].slice(0, 4), g[0].slice(4, 6), g[0].slice(6, 8)];
         }
-        return g.map(function (x) { return String(parseInt(x, 10)); }).join('-');
-      }).sort();
+        if (g.length >= 3) {
+          var dt = new Date(+g[0], +g[1] - 1, +g[2]);
+          if (dt > now && !/(预产|宝宝|孩子|小孩|出生)/.test(around)) continue;
+        }
+        out.push(g.map(function (x) { return String(parseInt(x, 10)); }).join('-'));
+      }
+      return out.sort();
     }
     // 逐人条目探针：把单条正文单独解析，拿到「谁+什么项目+几份」，
     // 子集比对按人比，不拿全条项目池乱配（别人新项目不误杀）。
@@ -2215,8 +2225,12 @@
               r.project !== '待确认' && r.qty > 0 && !r.inferred &&
               !/合单|未识别|推测/.test(r.person);
           });
+          // 推测项（没项目可推的人）不挡子集去重：后来一条带个没项目
+          // 的人重发，真项目都是前面子集，照样只算一次（v3.60）
           out = { valid: valid,
-            clean: recs.length > 0 && valid.length === recs.length };
+            clean: valid.length > 0 && recs.every(function (r) {
+              return valid.indexOf(r) >= 0 || r.inferred;
+            }) };
         } catch (e) { out = null; }
         dedupProbing = false;
       }
@@ -2324,12 +2338,27 @@
     }
     (msgs || []).forEach(function (msg) {
       var body = msg.body || '';
+      // 先整条比对：整条都是前面子集就整条不算，不能先段内剔一块、
+      // 剩下家庭共用段又算一遍（v3.60）
+      if (keptInfo.length && !DEDUP_EXEMPT_RE.test(body) &&
+          !PER_PERSON_RE.test(body) &&
+          body.replace(/\s/g, '').length >= 10 &&
+          isDupOfPool(body, msg.customer || '', msg.forwarded, keptInfo)) {
+        noteDedup(); return;
+      }
       // ④段内重复：重复段剔掉，新段保留拼回一条
       var remain = segmentDedup(msg);
       if (remain !== null) {
         if (!remain.length) return;
         var segCopy = {}; for (var sk in msg) segCopy[sk] = msg[sk];
         segCopy.body = remain.join('\n\n');
+        // 段内剔完剩下的整段若还是前面某条的重复/子集，整条不算，
+        // 不能段内去过重就跳过整条比对（v3.60）
+        if (keptInfo.length && !DEDUP_EXEMPT_RE.test(segCopy.body) &&
+            !PER_PERSON_RE.test(segCopy.body) &&
+            isDupOfPool(segCopy.body, msg.customer || '', msg.forwarded, keptInfo)) {
+          noteDedup(); return;
+        }
         pushKept(segCopy, segCopy.body);
         return;
       }
