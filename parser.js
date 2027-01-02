@@ -2062,12 +2062,17 @@
       return !!r && !!r.project && r.project !== '其他' &&
         r.project !== '待确认' && r.qty > 0 && !r.inferred;
     }
-    var realIdx = [];
-    records.forEach(function (r, i) { if (isReal(r)) realIdx.push(i); });
+    // 保存真项目的记录引用+原始位置，不要只存下标：下面 splice 删除/
+    // 展开记录后下标会整体偏移，再用旧下标取 records[j] 会取错人，
+    // 删掉一条时甚至越界变 undefined 直接崩。距离仍按原始位置算。
+    var realEntries = [];
+    records.forEach(function (r, i) {
+      if (isReal(r)) realEntries.push({ rec: r, idx: i });
+    });
     // 同批最常见项目：条数优先，总数量次之，先出现优先
     var freq = Object.create(null), order = [];
-    realIdx.forEach(function (i) {
-      var r = records[i], p = normalizeProject(r.project);
+    realEntries.forEach(function (entry) {
+      var r = entry.rec, p = normalizeProject(r.project);
       if (!freq[p]) { freq[p] = { count: 0, qty: 0, units: Object.create(null) }; order.push(p); }
       freq[p].count += 1;
       freq[p].qty += r.qty;
@@ -2091,18 +2096,20 @@
       var rec = records[i];
       if (!rec || (rec.project !== '其他' && rec.project !== '待确认') ||
           !rec.person || rec.person === '合单') continue;
-      var hasReal = realIdx.some(function (j) {
-        var r = records[j];
+      var hasReal = realEntries.some(function (entry) {
+        var r = entry.rec;
         return r.person === rec.person ||
           String(r.person).split('+').indexOf(rec.person) >= 0;
       });
       if (hasReal) { records.splice(i, 1); continue; }
-      // 同客户前后最近的真项目（距离按记录顺序，等距优先前面那个）
-      var best = -1, bestDist = Infinity;
-      realIdx.forEach(function (j) {
-        if ((records[j].customer || '') !== (rec.customer || '')) return;
-        var d = Math.abs(j - i);
-        if (d < bestDist || (d === bestDist && j < best)) { best = j; bestDist = d; }
+      // 同客户前后最近的真项目（距离按原始记录顺序，等距优先前面那个）
+      var best = null, bestDist = Infinity;
+      realEntries.forEach(function (entry) {
+        if ((entry.rec.customer || '') !== (rec.customer || '')) return;
+        var d = Math.abs(entry.idx - i);
+        if (d < bestDist || (d === bestDist && entry.idx < best.idx)) {
+          best = entry; bestDist = d;
+        }
       });
       var filled = [];
       function inferredRec(project, unit) {
@@ -2111,10 +2118,10 @@
         c.project = project; c.qty = 1; c.unit = unit; c.inferred = true;
         return c;
       }
-      if (best >= 0) {
-        var srcPerson = records[best].person, seenP = Object.create(null);
-        realIdx.forEach(function (j) {
-          var r = records[j];
+      if (best) {
+        var srcPerson = best.rec.person, seenP = Object.create(null);
+        realEntries.forEach(function (entry) {
+          var r = entry.rec;
           if ((r.customer || '') !== (rec.customer || '') || r.person !== srcPerson) return;
           var p = normalizeProject(r.project), u = r.unit || '份', k = p + '|' + u;
           if (seenP[k]) return;

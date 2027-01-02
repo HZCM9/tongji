@@ -78,7 +78,7 @@ input,textarea{-webkit-tap-highlight-color:transparent}
   .card{padding:14px}
 }
 /* 激活锁：未解锁只显示锁卡，统计功能全藏 */
-body.locked main,body.locked .foolSteps,body.locked .tabbar,body.locked #imgModal{display:none!important}
+body.locked main,body.locked .foolSteps,body.locked .tabbar,body.locked #imgModal,body.locked #batchModal{display:none!important}
 .lock-card{max-width:560px;margin:16px auto;text-align:center}
 .lock-icon{font-size:44px;line-height:1.2}
 .lock-card h2{margin:8px 0;font-size:24px}

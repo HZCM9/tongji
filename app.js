@@ -310,8 +310,134 @@
     paste.dispatchEvent(new Event('input'));
   }
   var parsing = false;
+  // 防叠加：已有旧记录时，新批先弹窗选替换/追加，默认推荐替换（清旧只算这批），
+  // 不再默默叠到旧记录上算错钱。取消则文字留在框里，旧记录不动。
+  var pendingBatch = null; // {found, fingerprint, legacy, failedChunks, unrecognized}
+  var lastReplaced = null; // 替换前的旧批快照（只存内存，撤销导入/撤销条可恢复）
+  function batchInfo(rows) {
+    var customers = [], dates = [];
+    rows.forEach(function (r) {
+      var c = r.customer || '未识别客户';
+      if (customers.indexOf(c) < 0) customers.push(c);
+      if (r.date && dates.indexOf(r.date) < 0) dates.push(r.date);
+    });
+    dates.sort();
+    return { customers: customers, dates: dates };
+  }
+  function infoText(rows, withDate) {
+    var info = batchInfo(rows);
+    var shown = info.customers.slice(0, 3).join('、');
+    if (info.customers.length > 3) shown += ' 等' + info.customers.length + '个客户';
+    var t = rows.length + '条（客户：' + shown;
+    if (withDate && info.dates.length) {
+      t += '；日期：' + info.dates[0] +
+        (info.dates.length > 1 ? ' ~ ' + info.dates[info.dates.length - 1] : '');
+    }
+    return t + '）';
+  }
+  function hideBatchModal() {
+    var m = document.getElementById('batchModal');
+    if (m) m.classList.add('hidden');
+  }
+  function showBatchModal() {
+    var oldInfo = batchInfo(records);
+    var newInfo = batchInfo(pendingBatch.found);
+    var sameCustomer = newInfo.customers.some(function (c) {
+      return oldInfo.customers.indexOf(c) >= 0;
+    });
+    document.getElementById('batchModalText').textContent =
+      '旧记录：' + infoText(records, true) + '\n' +
+      '这批新识别：' + infoText(pendingBatch.found, false) + '\n' +
+      '不选清楚会叠在一起，数量就算错了。\n' +
+      '默认选「替换」：清掉旧的，只算这批。' +
+      (sameCustomer ? '\n和旧记录有同客户，如果这批是同一批的后半段，选「追加」。' : '');
+    document.getElementById('batchModal').classList.remove('hidden');
+    var btn = document.getElementById('btnBatchReplace');
+    if (btn && btn.focus) btn.focus();
+  }
+  function commitBatch(mode) {
+    var batch = pendingBatch;
+    pendingBatch = null;
+    hideBatchModal();
+    if (!batch) return;
+    var msg = document.getElementById('parseMsg');
+    var found = batch.found;
+    var hadOld = records.length;
+    var snapshot = null;
+    if (mode === 'replace' && hadOld) {
+      snapshot = { records: records, batchKeys: batchKeys, importHistory: importHistory };
+      records = []; batchKeys = []; importHistory = [];
+      expandedDetail = Object.create(null); expandedPerson = Object.create(null);
+    }
+    var ids = [];
+    found.forEach(function (r) {
+      r.date = today(); r.id = newId(); ids.push(r.id); records.push(r);
+    });
+    if (!save()) {
+      if (snapshot) {
+        records = snapshot.records; batchKeys = snapshot.batchKeys;
+        importHistory = snapshot.importHistory;
+      } else {
+        records = records.filter(function (r) { return ids.indexOf(r.id) < 0; });
+      }
+      msg.textContent = '存储满了，这批没有导入，文字还在框里，旧记录也没动。请备份导出后清空旧记录再粘贴。';
+      refreshUndoBtn(); render();
+      return;
+    }
+    batchKeys.push(batch.fingerprint);
+    batchKeys = batchKeys.slice(-500);
+    saveBatchKeys();
+    importHistory.push({ ids: ids, fingerprint: batch.fingerprint, legacy: batch.legacy, addedKey: true });
+    importHistory = importHistory.slice(-20);
+    saveImportHistory();
+    refreshUndoBtn();
+    clearPaste();
+    render();
+    if (mode === 'replace' && hadOld) {
+      lastReplaced = { fingerprint: batch.fingerprint, snapshot: snapshot };
+      msg.textContent = '已替换旧记录，只统计这批 ' + found.length + ' 条。' +
+        (batch.failedChunks ? '（有 ' + batch.failedChunks + ' 段没认出来，已跳过）' : '');
+      showUndo('已清旧记录 ' + hadOld + ' 条，只算这批', function () {
+        if (!lastReplaced) return;
+        records = lastReplaced.snapshot.records;
+        batchKeys = lastReplaced.snapshot.batchKeys;
+        importHistory = lastReplaced.snapshot.importHistory;
+        lastReplaced = null;
+        refreshUndoBtn();
+        saveImportHistory(); saveBatchKeys(); save(); render();
+        document.getElementById('parseMsg').textContent = '已恢复旧记录，这批没有统计。';
+      });
+    } else if (mode === 'append' && hadOld) {
+      lastReplaced = null;
+      msg.textContent = '已追加到旧记录：旧 ' + hadOld + ' 条 + 这批 ' + found.length +
+        ' 条，一起算。' +
+        (batch.failedChunks ? '（有 ' + batch.failedChunks + ' 段没认出来，已跳过）' : '');
+    } else {
+      msg.textContent = '识别了 ' + found.length + ' 条，已保存。' +
+        (batch.failedChunks ? '（有 ' + batch.failedChunks + ' 段没认出来，已跳过）' : '');
+    }
+    var box = document.getElementById('unrecBox');
+    if (batch.unrecognized.length) {
+      document.getElementById('unrecList').innerHTML =
+        batch.unrecognized.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('');
+      box.classList.remove('hidden');
+    } else {
+      box.classList.add('hidden');
+    }
+  }
+  var btnBatchReplace = document.getElementById('btnBatchReplace');
+  if (btnBatchReplace) btnBatchReplace.onclick = function () { commitBatch('replace'); };
+  var btnBatchAppend = document.getElementById('btnBatchAppend');
+  if (btnBatchAppend) btnBatchAppend.onclick = function () { commitBatch('append'); };
+  var btnBatchCancel = document.getElementById('btnBatchCancel');
+  if (btnBatchCancel) btnBatchCancel.onclick = function () {
+    pendingBatch = null;
+    hideBatchModal();
+    document.getElementById('parseMsg').textContent =
+      '已取消，这批还没统计，文字还在框里，旧记录没动。想好了再点“识别统计”。';
+  };
   document.getElementById('btnParse').onclick = function () {
-    if (parsing) return;
+    if (parsing || pendingBatch) return;
     var text = document.getElementById('paste').value.trim();
     var msg = document.getElementById('parseMsg');
     if (!text) { msg.textContent = '先把微信订单文字粘贴进来。'; return; }
@@ -339,36 +465,14 @@
         msg.textContent = '没识别到订单，文字还在框里，检查一下粘贴的内容。';
         return;
       }
-      var legacy = TongjiParser.batchFingerprintLegacy(text);
-      var ids = [];
-      found.forEach(function (r) {
-        r.date = today(); r.id = newId(); ids.push(r.id); records.push(r);
-      });
-      if (!save()) {
-        records = records.filter(function (r) { return ids.indexOf(r.id) < 0; });
-        msg.textContent = '存储满了，这批没有导入，文字还在框里。请备份导出后清空旧记录再粘贴。';
-        render();
-        return;
-      }
-      batchKeys.push(fingerprint);
-      batchKeys = batchKeys.slice(-500);
-      saveBatchKeys();
-      importHistory.push({ ids: ids, fingerprint: fingerprint, legacy: legacy, addedKey: true });
-      importHistory = importHistory.slice(-20);
-      saveImportHistory();
-      refreshUndoBtn();
-      clearPaste();
-      render();
-      msg.textContent = '识别了 ' + found.length + ' 条，已保存。' +
-        (failedChunks ? '（有 ' + failedChunks + ' 段没认出来，已跳过）' : '');
-      var box = document.getElementById('unrecBox');
-      if (result.unrecognized.length) {
-        document.getElementById('unrecList').innerHTML =
-          result.unrecognized.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('');
-        box.classList.remove('hidden');
-      } else {
-        box.classList.add('hidden');
-      }
+      pendingBatch = {
+        found: found, fingerprint: fingerprint,
+        legacy: TongjiParser.batchFingerprintLegacy(text),
+        failedChunks: failedChunks, unrecognized: result.unrecognized
+      };
+      // 没旧记录直接算；有旧记录先问替换还是追加，默认推荐替换，防叠加算错
+      if (records.length) showBatchModal();
+      else commitBatch('append');
     }
     var ci = 0;
     (function step() {
@@ -400,6 +504,19 @@
         (importHistory.length > 1 ? '\n撤完还能继续撤前面的批次。' : ''))) return;
     importHistory.pop();
     saveImportHistory();
+    // 这批是替换进来的：撤销时把被清掉的旧记录一起恢复，不留空
+    if (lastReplaced && lastReplaced.fingerprint === last.fingerprint) {
+      records = lastReplaced.snapshot.records;
+      batchKeys = lastReplaced.snapshot.batchKeys;
+      importHistory = lastReplaced.snapshot.importHistory;
+      lastReplaced = null;
+      saveImportHistory(); saveBatchKeys();
+      refreshUndoBtn();
+      document.getElementById('unrecBox').classList.add('hidden');
+      document.getElementById('parseMsg').textContent = '已撤销这批，旧记录恢复了。';
+      save(); render();
+      return;
+    }
     records = records.filter(function (r) { return last.ids.indexOf(r.id) < 0; });
     // 这批的指纹一并删掉，撤干净后同一批可以重新导入
     if (last.addedKey) {
@@ -427,7 +544,7 @@
     }
     if (!confirm('确定清空全部统计记录吗？\n清空后 30 秒内可以撤销恢复，之后不能恢复。建议先备份导出。')) return;
     var snapshot = records, snapshotKeys = batchKeys, snapshotImports = importHistory;
-    records = []; batchKeys = []; importHistory = [];
+    records = []; batchKeys = []; importHistory = []; lastReplaced = null; pendingBatch = null; hideBatchModal();
     expandedDetail = Object.create(null); expandedPerson = Object.create(null);
     refreshUndoBtn();
     saveImportHistory(); saveBatchKeys(); save(); render();
@@ -855,7 +972,7 @@
 
 /* 版本缓存刷新：查 version.json（不走缓存），有新版自动带版本号重载，防旧缓存没认姓名 */
 (function(){
-  var APP_VERSION = "3.45";
+  var APP_VERSION = "3.46";
   window.__TONGJI_VERSION__ = APP_VERSION;
   var el = document.getElementById('appVer'); if (el) el.textContent = 'v' + APP_VERSION;
   try {
