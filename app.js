@@ -628,3 +628,17 @@
     paste.value = saved; undoBar.style.display = 'none';
   });
 })();
+
+/* 版本缓存刷新：查 version.json（不走缓存），有新版自动带版本号重载，防旧缓存没认姓名 */
+(function(){
+  var APP_VERSION = "3.27";
+  window.__TONGJI_VERSION__ = APP_VERSION;
+  var el = document.getElementById('appVer'); if (el) el.textContent = 'v' + APP_VERSION;
+  try {
+    fetch('version.json?t=' + Date.now(), {cache:'no-store'}).then(function(r){return r.json();}).then(function(d){
+      if (d && d.version && d.version !== APP_VERSION && location.search.indexOf('v=' + d.version) < 0) {
+        location.replace(location.pathname + '?v=' + d.version);
+      }
+    }).catch(function(){});
+  } catch(e){}
+})();
