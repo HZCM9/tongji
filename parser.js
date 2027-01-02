@@ -1204,6 +1204,32 @@
     return false;
   }
 
+  // 整行愿望（诚心祈愿,2027年家人平安健康,自己工作顺利…）：不是订单，
+  // 不计项目也不报没认出。年份只是愿望年份，不是生日；健康/财运等是
+  // 愿望词不是项目。带强项目+数量（祈愿化太岁3份）、项目在愿望前
+  // （全家挂灯笼，祈愿…）、带真生日/姓名性别的行不是纯愿望，照常解析。
+  function isWishLine(t) {
+    t = (t || '').trim().replace(/^[🙏✨🌟💫•·\-—\s]+/, '');
+    if (!t || hasDate(t)) return false;
+    if (/(化太岁|消灾符|补财库|化凶星|健康符|健康卷|学业符|事业符|爱情符|开运门|踩小人|接贵人|至尊|一对一)/.test(t) &&
+        /(?:\d+|[一二两三四五六七八九十]+)\s*(?:份|桶|张|套|根)/.test(t)) return false;
+    // 扫出的全是平安/财运/健康这类愿望词项目且没写数量，才可能是愿望；
+    // 真项目（化太岁/挂灯笼/健康蜡烛…）或写了数量的照常算订单
+    var scanned = scanProjects(t);
+    if (scanned.some(function (p) {
+      return !/^(平安|财运|健康)$/.test(p.project) || p.qty !== 1;
+    })) return false;
+    if (/(?:平安|财运|財運|健康)\s*(?:\d+|[一二两三四五六七八九十]+)\s*(?:份|个|張|张|套|根)/.test(t)) return false;
+    if (/^(?:诚心|虔诚|虔誠|真心|一心)?\s*(?:祈愿|祈願|愿望|願望|心愿|心願|许愿|許願|祈求|祝愿|祝福|愿|願)/.test(t)) return true;
+    // 无标记愿望续行：2027年家人平安健康,自己工作顺利,财运爆棚
+    // 多个愿望词连写、没姓名性别生肖，才当愿望；项目清单不吞防漏单
+    var wishHits = (t.match(/平安|健康|顺利|順利|顺遂|财运|財運|幸福|快乐|快樂|安康|长寿|長壽|吉祥|如意|发财|發財|爆棚|成功|减肥|減肥/g) || []).length;
+    if (wishHits >= 3 && !/[男女]/.test(t) &&
+        !/[鼠牛虎兔龙龍蛇马馬羊猴鸡雞狗猪豬]\s*$/.test(t) &&
+        (/^\d{4}\s*年/.test(t) || /[，,、；;]/.test(t))) return true;
+    return false;
+  }
+
   // 把一条消息正文拆成条目：项目行+人行合并，人后新项目行开新条目
   function splitEntries(body, report) {
     var rawLines = body.split('\n').map(function (x) { return x.trim(); }).filter(Boolean);
@@ -1228,6 +1254,13 @@
       // 学校行丢弃
       if (/^(?:学校名称|学校|學校|就读学校)\s*[:：]/.test(line)) return;
       var lineDate = hasDate(line), lineProj = scanProjects(line).length > 0;
+      // 整行愿望不计不报（诚心祈愿,2027年…平安健康…）；后面续行同理
+      if (isWishLine(line)) { afterWishLabel = true; return; }
+      if (afterWishLabel && !lineDate && !/[男女]/.test(line) &&
+          scanProjects(line).every(function (p) {
+            return /^(平安|财运|健康)$/.test(p.project) && p.qty === 1;
+          }) &&
+          /(平安|健康|顺利|順利|财运|財運|幸福|快乐|快樂|安康|吉祥|如意|成功)/.test(line)) return;
       // 愿望/功德回向行不计：愿望：希望公司…/功德回向:…（带真项目数量的除外，
       // 全家挂灯笼，祈愿… 的挂灯笼在 mask 后仍是项目，保留）
       if (/^(?:愿望|願望|祈愿|祈願|心愿|心願|功德回向|回向)\s*[:：]/.test(line) && !lineProj) {
@@ -2050,6 +2083,7 @@
         return;
       }
       if (line.indexOf('🧧') >= 0) { setProject(line.slice(line.indexOf('🧧') + 2)); return; }
+      if (isWishLine(line)) return; // 分组里愿望行不计不报没认出
       if (isAddressLine(line) && !hasDate(line)) return;
       // 分组里纯项目行（消灾符/补财库9桶金单独一行）：归本段最近的人；
       // 本段还没人就当新项目段，等下面的人（绝不丢、绝不无名）
