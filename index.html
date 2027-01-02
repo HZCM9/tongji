@@ -7,13 +7,13 @@
 <meta name="apple-mobile-web-app-title" content="简印理单">
 <meta name="theme-color" content="#07c160">
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
-<meta name="app-version" content="3.66">
+<meta name="app-version" content="3.67">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://8787-agrlzg5nosqgz2tfor644so2ka.instabox.tech https://8787-agrnbjsw6kqcyrgvoxcwrhju3m.instabox.tech; object-src 'none'; base-uri 'none'; form-action 'none'">
 <title>简印理单</title>
-<link rel="stylesheet" href="styles.css?v=3.66">
+<link rel="stylesheet" href="styles.css?v=3.67">
 </head>
 <body class="locked">
-<header class="topbar"><h1>简印理单 <small id="appVer" style="font-size:13px;opacity:.6">v3.66</small></h1><span id="saveState" class="save-state">记录已保存</span></header>
+<header class="topbar"><h1>简印理单 <small id="appVer" style="font-size:13px;opacity:.6">v3.67</small></h1><span id="saveState" class="save-state">记录已保存</span></header>
 
 <section id="lockCard" class="card lock-card">
   <div class="lock-icon" aria-hidden="true">🔒</div>
@@ -44,20 +44,16 @@
       <div id="unrecBox" class="unrec hidden">
         <strong>这些没认全，请核对一下：</strong>
         <ul id="unrecList"></ul>
-        <p class="msg">认错的可以在下面手动补一条，明细里也能改数量、删单条。</p>
+        <p class="msg">认错的点下面按钮，弹窗里手动写一条补上；明细里也能改数量、删单条。</p>
+        <button id="btnManualOpen2" class="btn primary big block">弹窗手动写</button>
       </div>
       <button id="btnUndo" class="btn block hidden">撤销上次导入</button>
     </div>
 
     <div class="card">
       <strong>手动补一条</strong>
-      <div class="grid2">
-        <input id="mCustomer" placeholder="客户名" aria-label="客户名" autocomplete="off" autocapitalize="off" spellcheck="false">
-        <input id="mPerson" placeholder="姓名" aria-label="姓名" autocomplete="off" autocapitalize="off" spellcheck="false">
-        <input id="mProject" placeholder="项目，如化太岁" aria-label="项目" autocomplete="off" autocapitalize="off" spellcheck="false">
-        <input id="mQty" type="number" inputmode="numeric" min="1" max="99999" step="1" value="1" placeholder="数量" aria-label="数量">
-      </div>
-      <button id="btnManual" class="btn primary big block">添加这一条</button>
+      <p class="msg">认错、漏了的，点开弹窗手动写。</p>
+      <button id="btnManualOpen" class="btn primary big block">弹窗手动写</button>
     </div>
 
     <div class="card">
@@ -133,6 +129,21 @@
   </div>
 </div>
 
+<div id="manualModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="manualModalTitle">
+  <div class="modal-box">
+    <strong id="manualModalTitle" style="font-size:19px">手动写一条</strong>
+    <p class="msg">客户名可以不填，姓名、项目、数量要填。</p>
+    <div class="grid2">
+      <input id="mCustomer" placeholder="客户名" aria-label="客户名" autocomplete="off" autocapitalize="off" spellcheck="false">
+      <input id="mPerson" placeholder="姓名" aria-label="姓名" autocomplete="off" autocapitalize="off" spellcheck="false">
+      <input id="mProject" placeholder="项目，如健康蜡烛" aria-label="项目" autocomplete="off" autocapitalize="off" spellcheck="false">
+      <input id="mQty" type="number" inputmode="numeric" min="1" max="99999" step="1" value="1" placeholder="数量" aria-label="数量">
+    </div>
+    <button id="btnManual" class="btn primary big block">添加这一条</button>
+    <button id="btnManualCancel" class="btn block">取消</button>
+  </div>
+</div>
+
 <div id="imgModal" class="modal hidden">
   <div class="modal-box">
     <img id="tableImg" alt="统计表格">
@@ -145,11 +156,11 @@
   </div>
 </div>
 
-<script src="config.js?v=3.66"></script>
-<script src="parser.js?v=3.66"></script>
-<script src="util.js?v=3.66"></script>
-<script src="lock.js?v=3.66"></script>
-<script src="meow.js?v=3.66"></script>
-<script src="app.js?v=3.66"></script>
+<script src="config.js?v=3.67"></script>
+<script src="parser.js?v=3.67"></script>
+<script src="util.js?v=3.67"></script>
+<script src="lock.js?v=3.67"></script>
+<script src="meow.js?v=3.67"></script>
+<script src="app.js?v=3.67"></script>
 </body>
 </html>

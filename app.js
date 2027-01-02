@@ -692,10 +692,24 @@
     });
   };
 
-  // 手动补一条
+  // 手动补一条：弹窗手动写（统计页/没认全提示都能打开）
+  function openManualModal() {
+    document.getElementById('manualModal').classList.remove('hidden');
+    var personInput = document.getElementById('mPerson');
+    if (personInput) personInput.focus();
+  }
+  function closeManualModal() {
+    document.getElementById('manualModal').classList.add('hidden');
+  }
+  document.getElementById('btnManualOpen').onclick = openManualModal;
+  document.getElementById('btnManualOpen2').onclick = openManualModal;
+  document.getElementById('btnManualCancel').onclick = closeManualModal;
+  document.getElementById('manualModal').addEventListener('click', function (e) {
+    if (e.target === this) closeManualModal();
+  });
   document.getElementById('btnManual').onclick = function () {
     var person = document.getElementById('mPerson').value.trim();
-    var project = document.getElementById('mProject').value.trim();
+    var project = document.getElementById('mProject').value.trim().replace(/健康法蜡/g, '健康蜡烛');
     var qty = parseInt(document.getElementById('mQty').value, 10);
     if (!person || !project || !(qty > 0) || qty > TongjiUtil.MAX_QTY) {
       alert('姓名、项目、数量都要填，数量要在 1 到 ' + TongjiUtil.MAX_QTY + ' 之间。');
@@ -711,7 +725,7 @@
     document.getElementById('mPerson').value = '';
     document.getElementById('mProject').value = '';
     document.getElementById('mQty').value = '1';
-    save(); render();
+    save(); render(); closeManualModal();
     alert('已添加。');
   };
 
@@ -1118,7 +1132,7 @@
 
 /* 版本缓存刷新：查 version.json（不走缓存），有新版自动带版本号重载，防旧缓存没认姓名 */
 (function(){
-  var APP_VERSION = "3.66";
+  var APP_VERSION = "3.67";
   window.__TONGJI_VERSION__ = APP_VERSION;
   var el = document.getElementById('appVer'); if (el) el.textContent = 'v' + APP_VERSION;
   try {
