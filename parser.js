@@ -2068,10 +2068,15 @@
     '暫':'暂','緩':'缓','別':'别','廢':'废','總':'总','計':'计','兩':'两','對':'对','個':'个','這':'这',
     '麼':'么','們':'们','為':'为','換':'换','請':'请','強':'强','運門':'运门' };
   function normalizeBatch(text) {
-    // 指纹带客户名：两个客户发一模一样的订单是两批，不能误判重复丢掉第二批
-    return splitMessages(text).map(function (m) {
-      return (m.customer || '') + '\n' + m.body;
-    }).join('\n')
+    // 指纹只看正文：发送人/时间不进键（GPT dedupe：键混入发送人、
+    // 时间戳、消息号，每次键都不同，同一单认不出来）。换个发送人、
+    // 换个时间重粘同一批，仍是同一批。
+    return splitMessages(text).map(function (m) { return m.body; }).join('\n')
+      .normalize('NFKC')
+      .replace(/^\s*\d{4}[-/年]\d{1,2}[-/月]\d{1,2}日?\s*\d{0,2}:?\d{0,2}\s*$/gm, '')
+      .replace(/^\s*[^\s:：，,。;；]{1,12}[:：]\s*$/gm, function (l) {
+        return /^(项目|姓名|名字|性别|生肖|属相|生日|出生|祈愿|愿望|备注|祈福项目)/.test(l.trim()) ? l : '';
+      })
       .replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\uFE0F]/gu, '')
       .replace(/[歲災學業補財庫貴開門掛燈籠盞條場單張蠟磚鋪頭運馬龍雞豬屬暫緩別廢總計兩對個這麼們為換請強]/g,
         function (c) { return TRAD2SIMP[c] || c; })
@@ -2089,7 +2094,7 @@
   // 指纹带版本号：升级后同一批重粘指纹不同，防叠加自动放行用新版重算，
   // 不再被旧版指纹挡住留旧汇总；同版本内重复粘仍挡。旧版无版本指纹
   // 等于 batchFingerprintRaw，app 靠它认出「旧版算过、这次是重算」。
-  var PARSER_VERSION = '3.61';
+  var PARSER_VERSION = '3.62';
   function batchFingerprintRaw(text) { return fingerprintOf(normalizeBatch(text)); }
   function batchFingerprint(text) {
     return PARSER_VERSION + '|' + batchFingerprintRaw(text);
@@ -2116,7 +2121,14 @@
     /再加|又加|又来一份|第二份|再做|再来一份|追加|另外再|新增|补一份|加一份|取消|改成|改为|修改|更正|不要了|不做了|退单|暂缓|恢复|不取消/;
   var dedupProbing = false;
   function dedupNormLine(line) {
-    return String(line || '')
+    var raw = String(line || '').normalize('NFKC').trim();
+    // 发送人昵称行、时间行不进去重键：换发送人/换时间重发仍是同一单
+    if (/^\d{4}[-/年]\d{1,2}[-/月]\d{1,2}日?\s*\d{0,2}:?\d{0,2}$/.test(raw)) return '';
+    if (/^\d{1,2}:\d{2}(:\d{2})?$/.test(raw)) return '';
+    var nickOnly = raw.match(/^([^\s:：，,。;；]{1,12})[:：]$/);
+    if (nickOnly && !/^(项目|項目|姓名|名字|性别|性別|生肖|属相|屬相|生日|出生|祈愿|祈願|愿望|願望|备注|備註|祈福项目)$/.test(nickOnly[1])) return '';
+    return raw
+      .replace(/\d{4}[-/年]\d{1,2}[-/月]\d{1,2}日?\s+\d{1,2}:\d{2}(:\d{2})?/g, '')
       .replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\uFE0F]/gu, '')
       .replace(/[歲災學業補財庫貴開門掛燈籠盞條場單張蠟磚鋪頭運馬龍雞豬屬暫緩別廢總計兩對個這麼們為換請強]/g,
         function (c) { return TRAD2SIMP[c] || c; })
@@ -2147,8 +2159,7 @@
         projKeys: projs.map(function (p) {
           return p.project + '|' + p.qty + '|' + p.unit;
         }).sort(),
-        dates: (body.match(new RegExp(DATE_RE_SRC, 'g')) || [])
-          .map(function (d) { return d.replace(/\D/g, ''); }).sort()
+        dates: normDates(body)
       };
     }
     function multisetSubset(sub, sup) {
@@ -2172,6 +2183,12 @@
         var around = body.slice(Math.max(0, m.index - 6), m.index) + '|' +
           body.slice(m.index + m[0].length, m.index + m[0].length + 6);
         if (/(做|下单|订单日期|今天|明天|后天|吉日)/.test(around)) continue;
+        // 消息时间戳不是生日：日期紧跟时刻、或整行只有日期时间，不进键
+        if (/^\s*\d{1,2}:\d{2}/.test(body.slice(m.index + m[0].length))) continue;
+        var lineStart = body.lastIndexOf('\n', m.index) + 1;
+        var lineEnd = body.indexOf('\n', m.index);
+        var wholeLine = body.slice(lineStart, lineEnd < 0 ? body.length : lineEnd).trim();
+        if (/^\d{4}[-/年]\d{1,2}[-/月]\d{1,2}日?\s*\d{0,2}:?\d{0,2}$/.test(wholeLine)) continue;
         var g = m[0].match(/\d+/g) || [];
         if (g.length === 1 && g[0].length === 8) {
           g = [g[0].slice(0, 4), g[0].slice(4, 6), g[0].slice(6, 8)];
@@ -2256,8 +2273,8 @@
       return curDates.every(function (d) { return prevDates.indexOf(d) >= 0; });
     }
     function customerOk(prevCust, curCust, forwarded) {
-      // 两个不同客户发同人同项目是两单，不误杀；转发/没客户名才跨客户认
-      return forwarded || !prevCust || !curCust || prevCust === curCust;
+      // 发送人不进键：同一单换个发送人转发仍只算一次（写了再加已豁免）
+      return true;
     }
     function infoOf(msg, body) {
       var lines = body.split('\n').map(dedupNormLine).filter(Boolean);
@@ -2306,9 +2323,10 @@
       }
       rawLines.forEach(function (l) {
         var m = l.trim().match(nickRe);
-        var isNick = m && nickCount[m[1]] >= 2 &&
+        var isNick = m &&
           !NICK_LABEL_RE.test(m[1]) && !scanProjects(m[1]).length;
         if (!l.trim()) { flush(); return; }
+        if (/^\d{4}[-/年]\d{1,2}[-/月]\d{1,2}日?\s*\d{0,2}:?\d{0,2}$/.test(l.trim())) { flush(); return; }
         if (isNick && cur.join('\n').trim() &&
             scanProjects(cur.join('\n')).length) flush();
         cur.push(l);
