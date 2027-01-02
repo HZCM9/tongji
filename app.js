@@ -160,7 +160,7 @@
           return '<div class="detail-row"><span>' + esc(r.date || '') + ' ' +
             esc(r.customer || '未识别客户') + ' · ' +
             personLink('detail', r.person, open, r.id) +
-            ' · ' + esc(r.project) +
+            ' · ' + esc(r.project) + (r.inferred ? '（推测）' : '') +
             '</span><span class="qty-ctl">' +
             '<button data-act="dec" data-id="' + esc(r.id) + '">－</button>' +
             '<b>' + esc(r.qty) + esc(r.unit) + '</b>' +
@@ -192,6 +192,7 @@
     }
     return '<div class="person-detail">' + items.map(function (it) {
       return '<div class="person-detail-row"><span>' + esc(it.project) +
+        (it.inferred ? '（推测）' : '') +
         ' · 客户：' + esc(it.customer) + '</span><b>' +
         esc(it.qty) + esc(it.unit) + '</b></div>';
     }).join('') + '</div>';
@@ -371,7 +372,13 @@
     }
     var ci = 0;
     (function step() {
-      if (ci >= chunks.length) { finish(); return; }
+      if (ci >= chunks.length) {
+        // 有名字必有项目：分段里没项目可推的人，用整批项目再补一遍
+        if (TongjiParser.resolveInferredProjects) {
+          result.records = TongjiParser.resolveInferredProjects(result.records);
+        }
+        finish(); return;
+      }
       if (chunks.length > 1) {
         msg.textContent = '正在识别 ' + (ci + 1) + '/' + chunks.length + ' 段…';
       }
@@ -664,7 +671,8 @@
     var list = filtered();
     var lines = ['统计明细 ' + today(), '共 ' + list.length + ' 条'];
     list.forEach(function (r) {
-      lines.push(r.person + ' ' + r.project + ' ×' + r.qty + (r.unit || '份') +
+      lines.push(r.person + ' ' + r.project + (r.inferred ? '（推测）' : '') +
+        ' ×' + r.qty + (r.unit || '份') +
         (r.customer ? '（' + r.customer + '）' : ''));
     });
     return lines.join('\n');
@@ -858,7 +866,7 @@
 
 /* 版本缓存刷新：查 version.json（不走缓存），有新版自动带版本号重载，防旧缓存没认姓名 */
 (function(){
-  var APP_VERSION = "3.41";
+  var APP_VERSION = "3.43";
   window.__TONGJI_VERSION__ = APP_VERSION;
   var el = document.getElementById('appVer'); if (el) el.textContent = 'v' + APP_VERSION;
   try {
