@@ -176,6 +176,14 @@
       .replace(/张[ \t]*(?:照片|银行卡|证件|身份证)/g, blank)
       .replace(/(?:一家人|全家|家人)[ \t]*(?:平安|健康|幸福)/g, blank)
       .replace(/(?:愿|遇|有|来)[ \t]*(?:一|两|几)[ \t]*(?:个|位)[ \t]*(?:贵人|貴人)/g, blank)
+      // 标签愿望行整行不是项目：祈愿事业顺遂、贵人相助、平安健康（愿望多行同理）
+      // 行里带强项目名+数量的除外（祈愿化太岁3份仍是订单）
+      .replace(/^[^\n]*(?:祈愿|祈願|愿望|願望|心愿|心願|许愿|許願|祈求)\s*[:：]?[^\n]*$/gm,
+        function (m) {
+          return /(化太岁|消灾符|补财库|化凶星|健康符|健康卷|学业符|事业符|爱情符|开运门|踩小人|接贵人|至尊|一对一)/.test(m) &&
+            /(?:\d+|[一二两三四五六七八九十]+)\s*(?:份|桶|张|套|根)/.test(m) ? m : blank(m);
+        })
+      .replace(/贵人相助|貴人相助|贵人相帮|财路畅通|財路暢通|事业顺遂|事業順遂|事业顺顺利利|平安健康|健康平安/g, blank)
       .replace(/身体健康|身體健康|万事如意|萬事如意|恭喜发财|恭喜發財|平安喜乐|平安喜樂|健康长寿|健康長壽|事业顺利|事業順利|事业有成|事業有成|财运亨通|財運亨通|心想事成|吉祥如意|福星高照|岁岁平安|歲歲平安|年年有余|年年有餘|大吉大利|顺顺利利|順順利利|平平安安|健健康康|平安健康|健康平安|生意兴隆|生意興隆|财源广进|財源廣進|福寿安康|福壽安康|阖家幸福|闔家幸福|全家幸福|幸福安康|诸事顺利|諸事順利|一切顺利|一切順利|好运连连|好運連連|鸿运当头|鴻運當頭/g, blank);
   }
 
@@ -541,7 +549,8 @@
   // 张小明 属马 男 / 张小明 男 属相：马。下一行生日/项目归这一人，不能当昵称丢掉
   var ZODIAC_CHARS = '鼠牛虎兔龙龍蛇马馬羊猴鸡雞狗猪豬';
   function stripAttrWords(s) {
-    return s.replace(/属相|屬相/g, '').replace(/[属屬]/g, '')
+    return s.replace(/(?:性别|性別|生肖|属相|屬相|年龄|年齡)\s*[:：=]?/g, '')
+      .replace(/\d+\s*岁/g, '').replace(/[属屬]/g, '')
       .replace(/男孩|女孩|[男女]/g, '')
       .replace(new RegExp('[' + ZODIAC_CHARS + ']', 'g'), '')
       .replace(/(?:✖️|✖|×|✕|\*|x|X)\s*(?:\d+|[一二两三四五六七八九十百]+)\s*(?:份|瓶|桶金|桶|方|个|单|张)?/g, '')
@@ -581,14 +590,14 @@
   }
   // 显式姓名：标签（姓名：/名字/客户姓名=）、愿望里夹姓名、带称呼、
   // 拼音/英文名、少数民族长名（带·或5字以上整词）。任何位置、任意分隔符都认。
-  var NAME_STOP_RE = /(项目|客户|姓名|名字|愿望|身体|平安顺利|财运亨通|地址|电话|订单|统计|汇总|合计|其他|合单|全家|灯笼|挂灯|谢谢|麻烦|请问|多少钱)/;
+  var NAME_STOP_RE = /(项目|客户|姓名|名字|性别|生肖|属相|年龄|生日|出生|阳历|阴历|农历|阳生历|祈愿|愿望|身体|平安顺利|财运亨通|地址|电话|订单|统计|汇总|合计|其他|合单|全家|灯笼|挂灯|谢谢|麻烦|请问|多少钱)/;
   // 置信检查：姓名疑似项目词/愿望词时不硬认（认错比没认更伤），
   // 宁可没认出并提示核对。王健康这类姓名含项目字但整名不是项目词的照常认。
   var SUSPICIOUS_NAME_RE = /^(健康|平安|财运|事业|学业|消灾|爱情|姻缘|贵人|化太岁|太岁|太岁保佑|太岁星君|健康符|消灾符|学业符|事业符|爱情符|补财库|开运门|踩小人|化凶星|象神|灯笼|全家|家人|孩子|老人|合单|其他|汇总|合计|总计|订单|客户|项目|愿望|身体|顺利|亨通|谢谢|麻烦|好的|收到|请问|多少钱|统计|数量|地址|电话|清水|返图|转单)$/;
   function isSuspiciousName(name) {
     if (!name) return true;
     if (SUSPICIOUS_NAME_RE.test(name)) return true;
-    if (/(身体健康|平安顺利|财运亨通|项目|客户姓名|订单|谢谢|麻烦|请问|多少钱|全家福|合单|汇总|合计|愿望)/.test(name)) return true;
+    if (/(身体健康|平安顺利|财运亨通|项目|客户姓名|订单|谢谢|麻烦|请问|多少钱|全家福|合单|汇总|合计|愿望|性别|生肖|属相|年龄|生日|出生|阳历|阴历|农历|祈愿)/.test(name)) return true;
     if (/^[愿祝给帮为替]/.test(name)) return true;
     return false;
   }
@@ -662,7 +671,7 @@
     while ((m = longRe.exec(t))) {
       // 长词里带数量/项目/聊天词的不是长名（夫妻十八桶/兩份化太歲/我现在发给你），不硬认
       if (scanProjects(m[1]).length) continue;
-      if (/(愿|身体|平安|财运|顺利|健康符|化太岁|太岁|太歲|消灾|补财库|贵人|全家|灯笼|项目|客户|订单|统计|汇总|合计|谢谢|麻烦|夫妻|桶|份|方|接|现在|发给|这是|这个|一个|和|与|與|及|我|你|他|她)/.test(m[1])) continue;
+      if (/(愿|身体|平安|财运|顺利|健康符|化太岁|太岁|太歲|消灾|补财库|贵人|全家|灯笼|项目|客户|订单|统计|汇总|合计|谢谢|麻烦|夫妻|桶|份|方|接|现在|发给|这是|这个|一个|和|与|與|及|我|你|他|她|性别|生肖|属相|年龄|生日|出生|阳历|阴历|农历|祈愿|历日)/.test(m[1])) continue;
       add(m[1], m.index + m[0].indexOf(m[1]));
     }
     // 去重去重叠：同名只留一个，重叠取更长的
@@ -748,6 +757,9 @@
     if (isPersonOnlyLine(t) || isAttrOnlyLine(t)) return null;
     // 标签姓名行、姓名：性别/生日/项目（冒号分隔）是订单里的人，不是客户昵称
     if (/^(?:客户姓名|报单姓名|下单姓名|姓名|名字|人名|报单人|下单人)\s*[:：=]/.test(t)) return null;
+    // 标签字段行（性别：/生肖：/属相：/年龄：/阳生历日生日：/阴历农历出生日期：/
+    // 祈愿…）是订单正文，不是客户昵称
+    if (/^(?:性别|性別|生肖|属相|屬相|年龄|年齡|生日|出生|阳历|陽曆|阴历|陰曆|农历|農曆|阳生历|祈愿|祈願|愿望|願望|心愿|心願)/.test(t)) return null;
     var colonName = t.match(/^(.{2,30}?)\s*[:：]\s*(.*)$/);
     if (colonName && (explicitNames(colonName[1]).length ||
         /^[\u4e00-\u9fa5]{2,4}$/.test(colonName[1].trim())) &&
@@ -785,7 +797,7 @@
     m = t.match(/^(.{1,30}?)\s+\d{1,2}:\d{2}(?::\d{2})?\s*[:：]?\s*(.*)$/);
     if (m && !/\d{4}年/.test(m[1])) return { customer: stripEmoji(m[1]), rest: m[2] || '' };
     m = t.match(/^([^\s:：，,。＋+]{2,20})\s*[:：]\s*(.+)$/);
-    if (m && !/(年|月|日|姓名|属相|地址|化太岁|健康|消灾|贵人|桶|我|来了|订单)/.test(m[1]) &&
+    if (m && !/(年|月|日|姓名|性别|生肖|属相|年龄|生日|出生|祈愿|愿望|地址|化太岁|健康|消灾|贵人|桶|我|来了|订单)/.test(m[1]) &&
         !scanProjects(m[1]).length &&
         (hasDate(m[2]) || scanProjects(m[2]).length)) {
       return { customer: stripEmoji(m[1]), rest: m[2] };
@@ -927,6 +939,7 @@
     (projects || []).forEach(function (p) { mask(p.index, p.end); });
     var noise = [
       /姓名\s*[:：]?/g, /出生年月日\s*[:：]?/g, /出生日期\s*[:：]?/g, /年月日/g, /生日\s*[:：]?/g, /生辰\s*[:：]?/g, /时间\s*[:：]?\s*\d{1,2}[:：]\d{2}/g, /(?:属相|屬相)\s*[:：]?/g, /[属屬][鼠牛虎兔龙龍蛇马馬羊猴鸡雞狗猪豬]/g,
+      /(?:性别|性別|生肖|年龄|年齡)\s*[:：]?/g, /阳生历日|阳生历|阴历农历|陽曆|陰曆|農曆/g,
       /阿赞[^\s，,。＋+]{1,6}/g,
       /阳历|阴历|农历|新历|旧历/g, /男孩|女孩|小孩|夫妻|一对一/g,
       /星期[一二三四五六日天]|周[一二三四五六日天]/g, /\d+\s*岁/g,
@@ -1131,7 +1144,7 @@
     function mask(a, b) { for (var i = a; i < b && i < masked.length; i++) masked[i] = ' '; }
     (projects || []).forEach(function (p) { mask(p.index, p.end); });
     var noise = [
-      /(?:客户姓名|报单姓名|下单姓名|姓名|名字|人名|报单人|下单人|项目|愿望|性别)\s*[:：=]?/g, /出生年月日\s*[:：]?/g, /出生日期\s*[:：]?/g, /年月日/g, /生日\s*[:：]?/g, /时间\s*[:：]?\s*\d{1,2}[:：]\d{2}/g, /(?:属相|屬相)\s*[:：]?/g, /[属屬][鼠牛虎兔龙龍蛇马馬羊猴鸡雞狗猪豬]/g,
+      /(?:客户姓名|报单姓名|下单姓名|姓名|名字|人名|报单人|下单人|项目|愿望|祈愿|性别|生肖|属相|年龄)\s*[:：=]?/g, /阳生历日|阳生历|阴历农历/g, /出生年月日\s*[:：]?/g, /出生日期\s*[:：]?/g, /年月日/g, /生日\s*[:：]?/g, /时间\s*[:：]?\s*\d{1,2}[:：]\d{2}/g, /(?:属相|屬相)\s*[:：]?/g, /[属屬][鼠牛虎兔龙龍蛇马馬羊猴鸡雞狗猪豬]/g,
       /先生|女士|老板|老师|师傅|姐姐|哥哥|弟弟|妹妹/g,
       /愿身体健康|愿平安|身体健康|财运亨通|平安顺利/g,
       /阿赞[^\s，,。＋+]{1,6}/g, /阳历|阴历|农历|新历|旧历|男孩|女孩|小孩|夫妻|一对一/g,
@@ -1235,10 +1248,18 @@
       if (lineEnd < 0) lineEnd = entry.length;
       winStart = Math.max(winStart, lineStart);
       winEnd = Math.min(winEnd, lineEnd);
-      if (lineStart > 0) {
-        var prevLineStart = entry.lastIndexOf('\n', lineStart - 2) + 1;
-        var prevLine = entry.slice(prevLineStart, lineStart - 1);
-        if (isPersonOnlyLine(prevLine)) winStart = Math.max(dates[i - 1] ? dates[i - 1].end : 0, prevLineStart);
+      // 标签格式属相在日期前几行（姓名：/属相：狗/性别：女/阴历…日期：）：
+      // 往前收最多3行属性/标签行核对，不跨带日期的行串到别人
+      var scanStart = lineStart;
+      for (var pl = 0; pl < 3 && scanStart > 0; pl++) {
+        var prevLineStart = entry.lastIndexOf('\n', scanStart - 2) + 1;
+        var prevLine = entry.slice(prevLineStart, scanStart - 1);
+        if (hasDate(prevLine)) break;
+        if (isPersonOnlyLine(prevLine) || isAttrOnlyLine(prevLine) ||
+            /^(?:姓名|性别|生肖|属相|屬相|年龄)\s*[:：=]/.test(prevLine.trim())) {
+          winStart = Math.max(dates[i - 1] ? dates[i - 1].end : 0, prevLineStart);
+          scanStart = prevLineStart;
+        } else break;
       }
       if (lineEnd < entry.length) {
         var nextLineEnd = entry.indexOf('\n', lineEnd + 1);
@@ -1251,12 +1272,12 @@
       var win = entry.slice(winStart, winEnd);
       // 取离生日最近的属相，多人同条时不串到别人身上
       var tokens = [], tm;
-      var tre = /[属屬]([鼠牛虎兔龙龍蛇马馬羊猴鸡雞狗猪豬])|[，,、\s]([鼠牛虎兔龙龍蛇马馬羊猴鸡雞狗猪豬])(?=[，,、\s。]|$)/g;
+      var tre = /(?:属相|屬相|生肖)\s*[:：=]?\s*([鼠牛虎兔龙龍蛇马馬羊猴鸡雞狗猪豬])|[属屬]([鼠牛虎兔龙龍蛇马馬羊猴鸡雞狗猪豬])|[，,、\s:：]([鼠牛虎兔龙龍蛇马馬羊猴鸡雞狗猪豬])(?=[，,、\s。]|$)/g;
       while ((tm = tre.exec(win))) {
         var pos = winStart + tm.index;
         var dist = pos + tm[0].length <= dt.index ? dt.index - (pos + tm[0].length)
           : (pos >= dt.end ? pos - dt.end : 0);
-        tokens.push({ z: tm[1] || tm[2], dist: dist });
+        tokens.push({ z: tm[1] || tm[2] || tm[3], dist: dist });
       }
       if (!tokens.length) return;
       tokens.sort(function (a, b) { return a.dist - b.dist; });
@@ -2073,7 +2094,13 @@
     // 不统计并明确提醒核对（宁可提醒，不乱认）
     for (var oi = records.length - 1; oi >= 0; oi--) {
       if (records[oi].project === '其他') {
-        if (report) {
+        // 同一人后面补了真项目（愿望行后空行化太岁）：不再误报没写项目
+        var hasReal = records.some(function (r) {
+          return r !== records[oi] && r.person === records[oi].person &&
+            (r.customer || '') === (records[oi].customer || '') &&
+            r.project !== '其他' && r.project !== '待确认';
+        });
+        if (report && !hasReal) {
           report.unrecognized.push(records[oi].person +
             '（没写项目，未统计，请核对）');
         }
