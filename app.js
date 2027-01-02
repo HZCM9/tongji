@@ -356,6 +356,9 @@
         ? '\n这批旧版算过，已用新版自动重算；选「替换」只算新结果。' : '') +
       (sameCustomer && !pendingBatch.upgraded ? '\n和旧记录有同客户，如果这批是同一批的后半段，选「追加」。' : '');
     document.getElementById('batchModal').classList.remove('hidden');
+    // 没选之前汇总还是旧的，明说，免得抄走旧汇总以为新版没生效（v3.61）
+    document.getElementById('parseMsg').textContent =
+      '弹窗里选「替换」只算这批，选「追加」旧+新一起算。没选之前，下面汇总还是旧的。';
     var btn = document.getElementById('btnBatchReplace');
     if (btn && btn.focus) btn.focus();
   }
@@ -368,10 +371,35 @@
     var found = batch.found;
     var hadOld = records.length;
     var snapshot = null;
+    var removedOld = 0, keptOld = hadOld;
     if (mode === 'replace' && hadOld) {
       snapshot = { records: records, batchKeys: batchKeys, importHistory: importHistory };
       records = []; batchKeys = []; importHistory = [];
+      removedOld = hadOld; keptOld = 0;
       expandedDetail = Object.create(null); expandedPerson = Object.create(null);
+    } else if (mode === 'autoReplace' && hadOld) {
+      // 自动替换（v3.61）：只换掉旧版那批的记录，其他批保留；
+      // 认不出旧批是哪几条（历史丢了）才全换。快照留着可撤销恢复。
+      snapshot = { records: records, batchKeys: batchKeys, importHistory: importHistory };
+      if (batch.replaceIds) {
+        var rm = batch.replaceIds;
+        removedOld = records.filter(function (r) { return rm.indexOf(r.id) >= 0; }).length;
+        records = records.filter(function (r) { return rm.indexOf(r.id) < 0; });
+        keptOld = records.length;
+        importHistory = importHistory.filter(function (e) {
+          return !e.ids.every(function (id) { return rm.indexOf(id) >= 0; });
+        });
+        if (batch.rawFingerprint) {
+          batchKeys = batchKeys.filter(function (k) {
+            return k !== batch.rawFingerprint &&
+              k.slice(-batch.rawFingerprint.length - 1) !== '|' + batch.rawFingerprint;
+          });
+        }
+      } else {
+        records = []; batchKeys = []; importHistory = [];
+        removedOld = hadOld; keptOld = 0;
+        expandedDetail = Object.create(null); expandedPerson = Object.create(null);
+      }
     }
     var ids = [];
     found.forEach(function (r) {
@@ -397,13 +425,17 @@
     refreshUndoBtn();
     clearPaste();
     render();
-    if (mode === 'replace' && hadOld) {
+    if ((mode === 'replace' || mode === 'autoReplace') && hadOld) {
       lastReplaced = { fingerprint: batch.fingerprint, snapshot: snapshot };
-      msg.textContent = (batch.upgraded
-        ? '已用 v' + TongjiParser.version + ' 自动重算并替换旧结果，只统计这批 '
-        : '已替换旧记录，只统计这批 ') + found.length + ' 条。' +
+      msg.textContent = (mode === 'autoReplace'
+        ? '已用 v' + TongjiParser.version + ' 自动重算并替换旧结果：旧 ' + removedOld +
+          ' 条换成新 ' + found.length + ' 条' +
+          (keptOld ? '，其他记录保留 ' + keptOld + ' 条' : '，只统计这批') + '。'
+        : (batch.upgraded
+          ? '已用 v' + TongjiParser.version + ' 自动重算并替换旧结果，只统计这批 '
+          : '已替换旧记录，只统计这批 ') + found.length + ' 条。') +
         (batch.failedChunks ? '（有 ' + batch.failedChunks + ' 段没认出来，已跳过）' : '');
-      showUndo('已清旧记录 ' + hadOld + ' 条，只算这批', function () {
+      showUndo('已换掉旧记录 ' + removedOld + ' 条', function () {
         if (!lastReplaced) return;
         records = lastReplaced.snapshot.records;
         batchKeys = lastReplaced.snapshot.batchKeys;
@@ -422,7 +454,7 @@
       msg.textContent = '识别了 ' + found.length + ' 条，已保存。' +
         (batch.failedChunks ? '（有 ' + batch.failedChunks + ' 段没认出来，已跳过）' : '');
     }
-    if (batch.upgraded && mode !== 'replace') {
+    if (batch.upgraded && mode !== 'replace' && mode !== 'autoReplace') {
       msg.textContent += '（这批旧版算过，已用新版重算。）';
     }
     var box = document.getElementById('unrecBox');
@@ -456,18 +488,30 @@
     // 不清掉让用户以为丢了；旧版本算过的同一批重粘不挡，自动用新版
     // 重算（选「替换」只算新结果），免得升级后汇总还是旧的。
     var fingerprint = TongjiParser.batchFingerprint(text);
-    if (batchKeys.indexOf(fingerprint) >= 0) {
-      msg.textContent = '这批已经用 v' + TongjiParser.version +
-        ' 算过了，下面汇总就是新结果，没有重复统计。要重新导入，先撤销上次导入或清空全部。';
-      return;
-    }
     var rawFingerprint = TongjiParser.batchFingerprintRaw
       ? TongjiParser.batchFingerprintRaw(text) : '';
-    var upgradedRepaste = !!rawFingerprint && batchKeys.some(function (k) {
-      return k === rawFingerprint ||
-        (k.slice(-rawFingerprint.length - 1) === '|' + rawFingerprint &&
-          k !== fingerprint);
-    });
+    var legacyFingerprint = TongjiParser.batchFingerprintLegacy(text);
+    function isOldKey(k) {
+      return !!rawFingerprint && k !== fingerprint &&
+        (k === rawFingerprint || k === legacyFingerprint ||
+          k.slice(-rawFingerprint.length - 1) === '|' + rawFingerprint);
+    }
+    if (batchKeys.indexOf(fingerprint) >= 0) {
+      // 指纹在、但那批记录已经不在了（手动删光/历史丢了）：不能挡，
+      // 挡了汇总就是假的。记录还在才算真算过（v3.61）。
+      var stillCounted = importHistory.some(function (e) {
+        return e.fingerprint === fingerprint && e.ids.some(function (id) {
+          return records.some(function (r) { return r.id === id; });
+        });
+      });
+      if (stillCounted) {
+        msg.textContent = '这批已经用 v' + TongjiParser.version +
+          ' 算过了，下面汇总就是新结果，没有重复统计。要重新导入，先撤销上次导入或清空全部。';
+        return;
+      }
+    }
+    var upgradedRepaste = batchKeys.some(isOldKey) ||
+      importHistory.some(function (e) { return isOldKey(e.fingerprint); });
     // 大批分段识别：只在消息边界切段，逐段识别合并，一段出错不丢整批；
     // 异步逐段跑并报进度，手机不卡死、不会以为没反应重复粘贴
     var chunks = TongjiParser.splitChunks(text, 50000);
@@ -486,16 +530,64 @@
       }
       pendingBatch = {
         found: found, fingerprint: fingerprint, upgraded: upgradedRepaste,
-        legacy: TongjiParser.batchFingerprintLegacy(text),
+        rawFingerprint: rawFingerprint, legacy: legacyFingerprint,
         failedChunks: failedChunks, unrecognized: result.unrecognized
       };
-      // 旧版算过的同一批、且当前记录就是那一批：新版自动替换旧结果，
-      // 不用再点弹窗，免得没点替换汇总还是旧的以为没修好（v3.60）；
-      // 撤销上次导入可恢复旧结果。记录里还有别的批时仍弹窗选。
-      var onlyThatBatch = upgradedRepaste && importHistory.length === 1 &&
-        records.length === importHistory[0].ids.length;
-      if (onlyThatBatch) commitBatch('replace');
-      else if (records.length) showBatchModal();
+      // 这批和旧记录重叠多少（客户+人+项目+数量，单位写法不算）：
+      // 复制范围差一点指纹就对不上，靠重叠认出是同一批重粘（v3.61）。
+      function overlapInfo() {
+        var pool = {};
+        records.forEach(function (r) {
+          var k = (r.customer || '') + '|' + r.person + '|' + r.project + '|' + r.qty;
+          (pool[k] = pool[k] || []).push(r);
+        });
+        var ids = [], todayHit = 0, foundKeys = {};
+        found.forEach(function (r) {
+          var k = (r.customer || '') + '|' + r.person + '|' + r.project + '|' + r.qty;
+          foundKeys[k] = 1;
+          if (pool[k] && pool[k].length) {
+            var old = pool[k].shift();
+            ids.push(old.id);
+            if (old.date === today()) todayHit++;
+          }
+        });
+        // 旧记录里多算的重复条也要一起换掉，只换对上的那几条总数不变
+        var allDupIds = records.filter(function (r) {
+          return foundKeys[(r.customer || '') + '|' + r.person + '|' + r.project + '|' + r.qty];
+        }).map(function (r) { return r.id; });
+        return { ids: ids, allDupIds: allDupIds, hit: ids.length, todayHit: todayHit };
+      }
+      // 旧版算过的同一批重粘：自动用新版重算替换，不用点弹窗。
+      // v3.60 要求历史只有1批且条数严丝合缝，真机多粘一批/手动改一条
+      // 就不触发、汇总还是旧的（v3.61 放宽）：只换旧批那几条，
+      // 其他批保留；认不出旧批时靠重叠定位，再认不出才全换（可撤销）。
+      if (records.length && upgradedRepaste) {
+        var matchedIds = [];
+        importHistory.forEach(function (e) {
+          if (isOldKey(e.fingerprint)) matchedIds = matchedIds.concat(e.ids);
+        });
+        if (matchedIds.length) {
+          pendingBatch.replaceIds = matchedIds;
+        } else {
+          var ov1 = overlapInfo();
+          pendingBatch.replaceIds = ov1.hit ? ov1.allDupIds : null;
+        }
+        commitBatch('autoReplace');
+        return;
+      }
+      // 指纹没对上、但和今天的旧记录重叠九成：同一批复制范围差了点，
+      // 自动换掉重叠的旧条，不叠加、不弹窗（v3.61）。
+      if (records.length && found.length >= 3) {
+        var ov = overlapInfo();
+        if (ov.hit >= found.length * 0.85 && ov.hit >= records.length * 0.5 &&
+            ov.todayHit >= ov.hit * 0.5) {
+          pendingBatch.upgraded = true;
+          pendingBatch.replaceIds = ov.allDupIds;
+          commitBatch('autoReplace');
+          return;
+        }
+      }
+      if (records.length) showBatchModal();
       else commitBatch('append');
     }
     var ci = 0;
@@ -999,7 +1091,7 @@
 
 /* 版本缓存刷新：查 version.json（不走缓存），有新版自动带版本号重载，防旧缓存没认姓名 */
 (function(){
-  var APP_VERSION = "3.60";
+  var APP_VERSION = "3.61";
   window.__TONGJI_VERSION__ = APP_VERSION;
   var el = document.getElementById('appVer'); if (el) el.textContent = 'v' + APP_VERSION;
   try {

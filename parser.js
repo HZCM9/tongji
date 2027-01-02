@@ -2089,7 +2089,7 @@
   // 指纹带版本号：升级后同一批重粘指纹不同，防叠加自动放行用新版重算，
   // 不再被旧版指纹挡住留旧汇总；同版本内重复粘仍挡。旧版无版本指纹
   // 等于 batchFingerprintRaw，app 靠它认出「旧版算过、这次是重算」。
-  var PARSER_VERSION = '3.60';
+  var PARSER_VERSION = '3.61';
   function batchFingerprintRaw(text) { return fingerprintOf(normalizeBatch(text)); }
   function batchFingerprint(text) {
     return PARSER_VERSION + '|' + batchFingerprintRaw(text);
@@ -2242,8 +2242,10 @@
           !cur.valid.length) return false;
       return cur.valid.every(function (e) {
         return prev.valid.some(function (p) {
+          // 单位写法不挡去重：补财库5份和补财库5桶是同一单，
+          // 单位对不上就整条不去重、全部多算一遍（v3.61）
           return p.person === e.person && p.project === e.project &&
-            (p.unit || '') === (e.unit || '') && p.qty >= e.qty;
+            p.qty >= e.qty;
         });
       });
     }
