@@ -2,12 +2,13 @@
   'use strict';
   var KEY = 'tongji-records-v1';
   var BATCH_KEY = 'tongji-batch-keys-v1';
+  var IMPORT_KEY = 'tongji-imports-v1'; // 导入历史（撤销用，刷新页面也能撤）
   var DETAIL_CAP = 200; // 明细先显示200条，大批量不卡
   var droppedOnLoad = 0;
   var records = load();
   var batchKeys = loadBatchKeys();
   var lastBlob = null;
-  var lastImport = null; // {ids:[], fingerprint}
+  var importHistory = loadImportHistory(); // [{ids,fingerprint,legacy,addedKey}]，撤销逐批往回撤
   var filter = { mode: 'all', date: '', search: '' };
   var detailLimit = DETAIL_CAP;
 
@@ -16,6 +17,27 @@
       var v = JSON.parse(localStorage.getItem(BATCH_KEY) || '[]');
       return Array.isArray(v) ? v.filter(function (x) { return typeof x === 'string'; }) : [];
     } catch (e) { return []; }
+  }
+  function loadImportHistory() {
+    try {
+      var v = JSON.parse(localStorage.getItem(IMPORT_KEY) || '[]');
+      if (!Array.isArray(v)) return [];
+      return v.filter(function (x) {
+        return x && Array.isArray(x.ids) && x.ids.length &&
+          x.ids.every(function (id) { return typeof id === 'string'; });
+      }).slice(-20);
+    } catch (e) { return []; }
+  }
+  function saveImportHistory() {
+    try { localStorage.setItem(IMPORT_KEY, JSON.stringify(importHistory.slice(-20))); } catch (e) {}
+  }
+  function refreshUndoBtn() {
+    var btn = document.getElementById('btnUndo');
+    if (!btn) return;
+    var last = importHistory[importHistory.length - 1];
+    btn.classList.toggle('hidden', !last);
+    if (last) btn.textContent = '撤销上次导入（' + last.ids.length + '条' +
+      (importHistory.length > 1 ? '，还能再撤' + (importHistory.length - 1) + '批' : '') + '）';
   }
   function saveBatchKeys() {
     try { localStorage.setItem(BATCH_KEY, JSON.stringify(batchKeys.slice(-500))); } catch (e) {}
@@ -234,10 +256,17 @@
     filter.mode = 'date'; filter.date = v; detailLimit = DETAIL_CAP; render();
   };
 
+  function clearPaste() {
+    var paste = document.getElementById('paste');
+    paste.value = '';
+    paste.dispatchEvent(new Event('input'));
+  }
   document.getElementById('btnParse').onclick = function () {
     var text = document.getElementById('paste').value.trim();
     var msg = document.getElementById('parseMsg');
     if (!text) { msg.textContent = '先把微信订单文字粘贴进来。'; return; }
+    // 同一批在框里粘了两遍（追加粘贴没清框）只算一份，防数字翻倍
+    text = TongjiParser.dedupeDoubledText(text);
     // 超长自动分段分析：按消息边界切块，逐块解析合并，不丢条
     var result = { records: [], unrecognized: [] };
     var chunks = [], cur = '';
@@ -259,10 +288,11 @@
     var legacy = TongjiParser.batchFingerprintLegacy(text);
     var alreadyKnown = batchKeys.indexOf(fingerprint) >= 0 || batchKeys.indexOf(legacy) >= 0;
     if (alreadyKnown) {
-      if (!confirm('这批订单好像已经导入过了（正文相同）。\n确定是新单、要再导入一次吗？')) {
-        msg.textContent = '已取消，没有重复统计。';
-        return;
-      }
+      // 硬跳过不叠加：同一批重复粘贴/重复点识别都不会翻倍。
+      // 真要重导同一批，先点“撤销上次导入”或清空全部，再粘。
+      clearPaste();
+      msg.textContent = '这批已经导入过了，没有重复统计。要重新导入，先撤销上次导入或清空全部。';
+      return;
     }
     var ids = [];
     found.forEach(function (r) {
@@ -281,8 +311,11 @@
       batchKeys = batchKeys.slice(-500);
       saveBatchKeys();
     }
-    lastImport = { ids: ids, fingerprint: fingerprint, legacy: legacy, addedKey: !alreadyKnown };
-    document.getElementById('btnUndo').classList.remove('hidden');
+    importHistory.push({ ids: ids, fingerprint: fingerprint, legacy: legacy, addedKey: true });
+    importHistory = importHistory.slice(-20);
+    saveImportHistory();
+    refreshUndoBtn();
+    clearPaste(); // 导入完清输入框，防再粘一次追加成两批
     render();
     msg.textContent = '识别了 ' + found.length + ' 条，已保存。';
     var box = document.getElementById('unrecBox');
@@ -295,21 +328,24 @@
     }
   };
   document.getElementById('btnUndo').onclick = function () {
-    if (!lastImport) return;
-    if (!confirm('撤销上次导入的 ' + lastImport.ids.length + ' 条？')) return;
-    var ids = lastImport.ids;
-    records = records.filter(function (r) { return ids.indexOf(r.id) < 0; });
-    // 只有这次导入新记的批次键才删；重复确认导入的撤销不能把第一次的键也删掉
-    if (lastImport.addedKey) {
+    var last = importHistory[importHistory.length - 1];
+    if (!last) return;
+    if (!confirm('撤销上次导入的 ' + last.ids.length + ' 条？' +
+        (importHistory.length > 1 ? '\n撤完还能继续撤前面的批次。' : ''))) return;
+    importHistory.pop();
+    saveImportHistory();
+    records = records.filter(function (r) { return last.ids.indexOf(r.id) < 0; });
+    // 这批的指纹一并删掉，撤干净后同一批可以重新导入
+    if (last.addedKey) {
       batchKeys = batchKeys.filter(function (k) {
-        return k !== lastImport.fingerprint && k !== lastImport.legacy;
+        return k !== last.fingerprint && k !== last.legacy;
       });
       saveBatchKeys();
     }
-    lastImport = null;
-    document.getElementById('btnUndo').classList.add('hidden');
+    refreshUndoBtn();
     document.getElementById('unrecBox').classList.add('hidden');
-    document.getElementById('parseMsg').textContent = '已撤销上次导入。';
+    document.getElementById('parseMsg').textContent = '已撤销上次导入' +
+      (importHistory.length ? '，还能再撤' + importHistory.length + '批。' : '。');
     save(); render();
   };
   document.getElementById('btnClearInput').onclick = function () {
@@ -320,13 +356,14 @@
   document.getElementById('btnClearAll').onclick = function () {
     if (!records.length) return;
     if (!confirm('确定清空全部统计记录吗？\n清空后 30 秒内可以撤销恢复，之后不能恢复。建议先备份导出。')) return;
-    var snapshot = records, snapshotKeys = batchKeys;
-    records = []; batchKeys = []; lastImport = null;
-    document.getElementById('btnUndo').classList.add('hidden');
-    saveBatchKeys(); save(); render();
+    var snapshot = records, snapshotKeys = batchKeys, snapshotImports = importHistory;
+    records = []; batchKeys = []; importHistory = [];
+    refreshUndoBtn();
+    saveImportHistory(); saveBatchKeys(); save(); render();
     showUndo('已清空全部记录', function () {
-      records = snapshot; batchKeys = snapshotKeys;
-      saveBatchKeys(); save(); render();
+      records = snapshot; batchKeys = snapshotKeys; importHistory = snapshotImports;
+      refreshUndoBtn();
+      saveImportHistory(); saveBatchKeys(); save(); render();
     });
   };
 
@@ -561,6 +598,7 @@
     };
   });
 
+  refreshUndoBtn();
   render();
 })();
 
@@ -631,7 +669,7 @@
 
 /* 版本缓存刷新：查 version.json（不走缓存），有新版自动带版本号重载，防旧缓存没认姓名 */
 (function(){
-  var APP_VERSION = "3.27";
+  var APP_VERSION = "3.28";
   window.__TONGJI_VERSION__ = APP_VERSION;
   var el = document.getElementById('appVer'); if (el) el.textContent = 'v' + APP_VERSION;
   try {

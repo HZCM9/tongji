@@ -244,7 +244,7 @@
     }
     // N桶一对一（没写补财库）：十八桶=18单
     re = new RegExp('(' + NUM + ')\\s*桶\\s*(?:一对一|一對一)', 'g');
-    while ((m = re.exec(text))) add('一对一', cnNumber(m[1]), '单', m.index, m[0].length, { couple: true });
+    while ((m = re.exec(text))) add('普通一对一补财库', cnNumber(m[1]), '桶', m.index, m[0].length, { couple: true, bareBucket: true });
     // 补财库N桶金/N桶、N桶补财库（没写一对一/至尊）：正常补财库
     re = new RegExp('(?:补财库|補財庫)金?\\s*(' + NUM + ')\\s*桶金?', 'g');
     while ((m = re.exec(text))) add('正常补财库', cnNumber(m[1]), '桶', m.index, m[0].length);
@@ -252,12 +252,12 @@
     while ((m = re.exec(text))) add('正常补财库', cnNumber(m[1]), '桶', m.index, m[0].length);
     // 一对一N桶（没写补财库）：与十八桶一对一一致，算一对一N单，两人合单
     re = new RegExp('(?:普通\\s*)?' + YDY + '\\s*(?:夫妻\\s*)?[，,]?\\s*(' + NUM + ')\\s*桶(?!金)', 'g');
-    while ((m = re.exec(text))) add('一对一', cnNumber(m[1]), '单', m.index, m[0].length, { couple: true });
+    while ((m = re.exec(text))) add('普通一对一补财库', cnNumber(m[1]), '桶', m.index, m[0].length, { couple: true, bareBucket: true });
     re = new RegExp('夫妻\\s*' + YDY + '\\s*(' + NUM + ')\\s*桶(?!金)', 'g');
-    while ((m = re.exec(text))) add('一对一', cnNumber(m[1]), '单', m.index, m[0].length, { couple: true });
+    while ((m = re.exec(text))) add('普通一对一补财库', cnNumber(m[1]), '桶', m.index, m[0].length, { couple: true, bareBucket: true });
     // 夫妻N桶（没写项目）：两人合单只算一次，不按人数翻倍
     re = new RegExp('夫妻\\s*[，,]?\\s*(' + NUM + ')\\s*桶金?', 'g');
-    while ((m = re.exec(text))) add('桶', cnNumber(m[1]), '单', m.index, m[0].length, { couple: true, summary: true });
+    while ((m = re.exec(text))) add('正常补财库', cnNumber(m[1]), '桶', m.index, m[0].length, { couple: true, summary: true, bareBucket: true });
     // 18神符3份：18 是品名一部分，3份是数量（先认，避免被通用项目数量抢走）
     re = new RegExp('(' + NUM + ')\\s*神符\\s*(' + NUM + ')\\s*份', 'g');
     while ((m = re.exec(text))) {
@@ -310,10 +310,10 @@
     }
     // N桶金（分项写法，项目名可能继承汇总行，见 parseEntry）
     re = new RegExp('(' + NUM + ')\\s*桶金', 'g');
-    while ((m = re.exec(text))) add('桶金', cnNumber(m[1]), '桶', m.index, m[0].length, { subitem: true });
+    while ((m = re.exec(text))) add('正常补财库', cnNumber(m[1]), '桶', m.index, m[0].length, { subitem: true, bareBucket: true });
     // N桶：十八桶=18单
     re = new RegExp('(' + NUM + ')\\s*桶', 'g');
-    while ((m = re.exec(text))) add('桶', cnNumber(m[1]), '单', m.index, m[0].length);
+    while ((m = re.exec(text))) add('正常补财库', cnNumber(m[1]), '桶', m.index, m[0].length, { bareBucket: true });
     // N方接贵人：8方接贵人=贵人8份
     re = new RegExp('(' + NUM + ')\\s*方\\s*接(?:贵人|貴人)(?:\\s*(' + NUM + ')\\s*份)?', 'g');
     while ((m = re.exec(text))) {
@@ -428,8 +428,7 @@
     if (projects.length) {
       if (findNameNoDate(t, projects).length) return false;
       return projects.every(function (p) {
-        return !/神符$/.test(p.project) && p.project !== '桶' &&
-          p.project !== '桶金' && p.project !== '一对一';
+        return !/神符$/.test(p.project) && !p.bareBucket;
       });
     }
     return false;
@@ -748,8 +747,7 @@
           !findNameNoDate(line, lineProjects).length &&
           // 18神符/桶这类数量口径待确认的特殊行不合并，仍单独报核对
           lineProjects.every(function (p) {
-            return !/神符$/.test(p.project) && p.project !== '桶' &&
-              p.project !== '桶金' && p.project !== '一对一';
+            return !/神符$/.test(p.project) && !p.bareBucket;
           });
         var lineAllSame = /^(都是|全部都是|全部|每人都是|个个都是|都)\s*/.test(line) && lineProj;
         var nextLine = rawLines[idx + 1] || '';
@@ -1345,7 +1343,12 @@
         .sort(function (a, b) { return b.qty - a.qty; });
     }
     return {
-      byProject: agg(function (r) { return r.project; }),
+      // 兜底归一：桶/桶金是补财库单位不是项目名，旧记录里存的也并回补财库
+      byProject: agg(function (r) {
+        if (r.project === '桶' || r.project === '桶金') return '正常补财库';
+        if (r.project === '一对一') return '普通一对一补财库';
+        return r.project;
+      }),
       byCustomer: agg(function (r) { return r.customer || '未识别客户'; }),
       byPerson: agg(function (r) { return r.person; }),
       totalQty: records.reduce(function (s, r) { return s + r.qty; }, 0),
@@ -1364,12 +1367,28 @@
     return { records: records, unrecognized: report.unrecognized };
   }
 
+  // 同一批在输入框里粘了两遍（追加粘贴没清框）：正文归一化后正好是两份一样的，
+  // 只留一份，免得一导入数字翻倍。批内合法重复消息不受影响（整批完全重复才触发）。
+  function dedupeDoubledText(text) {
+    var norm = normalizeBatch(text);
+    if (norm.length < 20 || norm.length % 2) return text;
+    var half = norm.slice(0, norm.length / 2);
+    if (half + half !== norm) return text;
+    var lines = String(text).split('\n');
+    for (var k = 1; k < lines.length; k++) {
+      var cand = lines.slice(0, k).join('\n');
+      if (normalizeBatch(cand) === half) return cand;
+    }
+    return text;
+  }
+
   var api = {
     parseOrders: parseOrders, parseWithReport: parseWithReport,
     summarize: summarize, cnNumber: cnNumber,
     splitMessages: splitMessages, scanProjects: scanProjects,
     normalizeBatch: normalizeBatch, batchFingerprint: batchFingerprint,
-    batchFingerprintLegacy: batchFingerprintLegacy
+    batchFingerprintLegacy: batchFingerprintLegacy,
+    dedupeDoubledText: dedupeDoubledText
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.TongjiParser = api;
